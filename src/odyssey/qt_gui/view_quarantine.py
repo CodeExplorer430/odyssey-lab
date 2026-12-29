@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -95,19 +96,24 @@ class QuarantineCardList(QWidget):
         if not shown:
             empty = QFrame()
             empty.setObjectName("EmptyCard")
+            empty.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
             box = QVBoxLayout(empty)
-            box.setContentsMargins(24, 30, 24, 30)
-            box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            box.setContentsMargins(24, 28, 24, 28)
+            box.setSpacing(8)
             lbl = QLabel("Quarantine Vault is Empty" if not self._records else "No Matching Items")
             lbl.setObjectName("SectionHeading")
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             sub = QLabel(
                 "Run 'Recover & Clean' from Scanner & Monitor to isolate threats safely here."
                 if not self._records
                 else "Try clearing your search filter."
             )
             sub.setObjectName("Muted")
-            box.addWidget(lbl, alignment=Qt.AlignmentFlag.AlignCenter)
-            box.addWidget(sub, alignment=Qt.AlignmentFlag.AlignCenter)
+            sub.setWordWrap(True)
+            sub.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            sub.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+            box.addWidget(lbl)
+            box.addWidget(sub)
             self._cards_layout.addWidget(empty)
             self._cards_layout.addStretch(1)
             return

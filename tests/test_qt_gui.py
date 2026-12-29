@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 
 PySide6 = pytest.importorskip("PySide6")
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton  # noqa: E402
 
 from odyssey.antivirus.quarantine import QuarantineManager  # noqa: E402
 from odyssey.antivirus.scanner import AntivirusScanner  # noqa: E402
@@ -182,9 +182,19 @@ def test_finding_cards_filter_and_visual_summary(qapp: QApplication, tmp_path: P
         config_path=tmp_path / "prefs.json",
     )
     try:
-        win.scanner_view.display_report(scan_report)
+        win.resize(1366, 840)
+        win.show()
         qapp.processEvents()
         fl = win.scanner_view.finding_list
+        empty_card = fl.findChild(QFrame, "EmptyCard")
+        assert empty_card is not None
+        muted_lbl = empty_card.findChild(QLabel, "Muted")
+        assert muted_lbl is not None
+        needed_h = muted_lbl.heightForWidth(max(muted_lbl.width(), 1))
+        assert muted_lbl.height() >= needed_h
+
+        win.scanner_view.display_report(scan_report)
+        qapp.processEvents()
         total = fl.visible_count()
         assert total == scan_report.threats_detected
         assert total > 0

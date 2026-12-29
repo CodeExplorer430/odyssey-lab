@@ -283,10 +283,10 @@ class FindingCardList(QWidget):
     def _build_empty_state(self) -> QFrame:
         empty = QFrame()
         empty.setObjectName("EmptyCard")
+        empty.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         box = QVBoxLayout(empty)
         box.setContentsMargins(24, 28, 24, 28)
-        box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        box.setSpacing(8)
+        box.setSpacing(10)
 
         icon_lbl = QLabel()
         icon_lbl.setPixmap(make_icon("shield", self._palette.secondary, 36).pixmap(36, 36))
@@ -306,10 +306,12 @@ class FindingCardList(QWidget):
         )
         msg.setObjectName("Muted")
         msg.setWordWrap(True)
-        msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        msg.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        msg.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         box.addWidget(msg)
 
         if not self._findings and self._on_scan_cta is not None:
+            box.addSpacing(4)
             cta = QPushButton("Run Sandbox Scan")
             cta.setObjectName("Primary")
             cta.setIcon(make_icon("shield", self._palette.accent_fg, 16))
