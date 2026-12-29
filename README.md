@@ -9,6 +9,13 @@
   National Teachers College (NTC) &bull; PC7: Information Assurance and Security 1 &bull; Windows &bull; macOS &bull; Linux
 </p>
 
+<p align="center">
+  <a href="https://github.com/CodeExplorer430/odyssey-lab/actions/workflows/ci.yml"><img src="https://github.com/CodeExplorer430/odyssey-lab/actions/workflows/ci.yml/badge.svg" alt="Verify Odyssey Security Lab CI" /></a>
+  <a href="https://github.com/CodeExplorer430/odyssey-lab/releases/tag/v4.1.0"><img src="https://img.shields.io/badge/release-v4.1.0-d4af37?style=flat" alt="Release v4.1.0" /></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat" alt="Python 3.10+" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14b8a6?style=flat" alt="MIT License" /></a>
+</p>
+
 > **Academic Safety Notice**: Built exclusively for cybersecurity education inside an isolated virtual machine or sandbox directory. Implements only classical classroom ciphers (Caesar/ROT13, Atbash, Baconian, Substitution, Vigenère) and enforces hard sandbox confinement with zero permanent data loss.
 
 ---

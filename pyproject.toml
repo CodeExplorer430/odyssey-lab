@@ -29,6 +29,12 @@ classifiers = [
 ]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/CodeExplorer430/odyssey-lab"
+Repository = "https://github.com/CodeExplorer430/odyssey-lab"
+Issues = "https://github.com/CodeExplorer430/odyssey-lab/issues"
+Changelog = "https://github.com/CodeExplorer430/odyssey-lab/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 documents = [
     "python-docx>=1.1.0",
