@@ -1,6 +1,6 @@
 # Video Demonstration Script (5–10 Minutes)
 
-Structured presentation guide fulfilling Deliverable #4 of the [NTC PC7 Project Specification](reference/ntc-pc7-ias1-project-specification.pdf).
+Structured presentation guide fulfilling Deliverable #4 of the [NTC PC7 Project Specification](reference/ntc-pc7-ias1-project-specification.pdf). Pair this live walkthrough with the companion 10-slide [PC7 Oral Defense Slide Deck (PDF)](Odyssey-Security-Lab-Defense-Deck.pdf).
 
 ## Preparation (Before Recording)
 

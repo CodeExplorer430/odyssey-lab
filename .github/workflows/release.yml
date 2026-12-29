@@ -27,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             label: Linux (x86_64)
             artifact: odyssey-lab-linux-x86_64.tar.gz
           - os: macos-latest
@@ -119,11 +119,14 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Include Project Report PDF and generate SHA256SUMS.txt
+      - name: Include academic PDFs and generate SHA256SUMS.txt
         shell: bash
         run: |
           if [ -f "docs/Odyssey-Security-Lab-Project-Report.pdf" ]; then
             cp "docs/Odyssey-Security-Lab-Project-Report.pdf" release-assets/
+          fi
+          if [ -f "docs/Odyssey-Security-Lab-Defense-Deck.pdf" ]; then
+            cp "docs/Odyssey-Security-Lab-Defense-Deck.pdf" release-assets/
           fi
           cd release-assets
           sha256sum * > SHA256SUMS.txt

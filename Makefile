@@ -1,4 +1,4 @@
-.PHONY: install verify format lint typecheck test report-pdf clean
+.PHONY: install verify format lint typecheck test report-pdf defense-deck clean
 
 PYTHON ?= uv run --no-sync python
 
@@ -22,6 +22,9 @@ test:
 
 report-pdf:
 	$(PYTHON) scripts/build_report_pdf.py
+
+defense-deck:
+	$(PYTHON) scripts/build_defense_deck.py
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage dist build *.egg-info
