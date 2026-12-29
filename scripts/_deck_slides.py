@@ -44,8 +44,8 @@ def slides_1_to_5(
         Cross-Platform Educational Malware Simulator, Cryptanalysis Lab &amp; Antivirus Workbench
       </p>
       <div class="hero-meta">
-        <div><strong>Student / Owner:</strong> Rhence Bryan G. Tavera (BSIT)</div>
-        <div><strong>Engineering Mentor:</strong> Miguel Harvey N. Velasco</div>
+        <div><strong>Student / Presenter:</strong> Rhence Bryan G. Tavera (BSIT)</div>
+        <div><strong>Program:</strong> BSIT &mdash; Information Assurance &amp; Security 1</div>
         <div><strong>Institution:</strong> {esc(institution)}</div>
         <div><strong>Release:</strong> <code>odyssey-lab</code> v{esc(app_version)}
           &bull; Win / macOS / Linux</div>
@@ -435,7 +435,8 @@ def slides_6_to_10(
             Windows bundles + <code>SHA256SUMS.txt</code></li>
           <li><strong>Academic Deliverables:</strong> Printable Project Report PDF, Defense
             Slide Deck PDF &amp; Demo Script</li>
-          <li><strong>Team:</strong> Rhence Bryan G. Tavera &amp; Miguel Harvey N. Velasco</li>
+          <li><strong>Presenter:</strong> Rhence Bryan G. Tavera
+            (BSIT, National Teachers College)</li>
         </ul>
       </div>
     </div>

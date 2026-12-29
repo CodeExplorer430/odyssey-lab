@@ -162,8 +162,8 @@ def build_report_html() -> str:
   </div>
 
   <div class="meta-grid">
-    <div><strong>Student / Project Owner:</strong> <span>Rhence Bryan G. Tavera (BSIT)</span></div>
-    <div><strong>Engineering Contributor:</strong> <span>Miguel Harvey N. Velasco</span></div>
+    <div><strong>Student / Author:</strong> <span>Rhence Bryan G. Tavera (BSIT)</span></div>
+    <div><strong>Program / Course:</strong> <span>BSIT &mdash; PC7: IAS 1</span></div>
     <div><strong>Platforms:</strong> <span>Windows, macOS, Linux (Python 3.10+)</span></div>
     <div>
       <strong>Repository:</strong> <span>github.com/CodeExplorer430/odyssey-lab (MIT)</span>
@@ -355,7 +355,7 @@ def build_report_html() -> str:
 
   <footer>
     {esc(APP_NAME)} v{esc(APP_VERSION)} &bull; {esc(INSTITUTION)} ({esc(COURSE_NAME)}) &bull;
-    Rhence Bryan G. Tavera &amp; Miguel Harvey N. Velasco
+    Rhence Bryan G. Tavera (BSIT)
   </footer>
 </body>
 </html>
