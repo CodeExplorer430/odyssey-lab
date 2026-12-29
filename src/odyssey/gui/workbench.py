@@ -106,7 +106,7 @@ class OdysseyWorkbenchGUI:
             ico = get_ico_path()
             if ico.is_file():
                 with contextlib.suppress(tk.TclError):
-                    self._root.iconbitmap(default=str(ico))
+                    self._root.tk.call("wm", "iconbitmap", str(self._root), "-default", str(ico))
 
     def _build_layout(self) -> None:
         self._status_bar = StatusBar(self._root, palette=self._palette)
