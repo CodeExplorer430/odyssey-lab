@@ -1,0 +1,244 @@
+"""Multi-format document text extraction and ciphered document creation."""
+
+from __future__ import annotations
+
+import importlib
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from odyssey.constants import (
+    MAX_CONTENT_SCAN_BYTES,
+    OPENDOC_EXTENSIONS,
+    TEXT_EXTENSIONS,
+    VIRUS_SIGNATURE,
+)
+from odyssey.logging_utils import utc_now_iso
+
+
+def _optional_import(module_name: str) -> Any | None:
+    try:
+        return importlib.import_module(module_name)
+    except ImportError:
+        return None
+
+
+_DOCX = _optional_import("docx")
+_PYPDF = _optional_import("pypdf")
+_OPENPYXL = _optional_import("openpyxl")
+_PPTX = _optional_import("pptx")
+
+_RTF_HEX_RE = re.compile(r"\\'([0-9a-fA-F]{2})")
+_RTF_CTRL_RE = re.compile(r"\\[a-zA-Z]+-?\d* ?|[{}]")
+
+
+def _strip_rtf(raw: str) -> str:
+    """Extract readable text from basic RTF markup without third-party dependencies."""
+    text = raw.replace("\\par", "\n").replace("\\line", "\n").replace("\\tab", "\t")
+    text = _RTF_HEX_RE.sub(lambda m: chr(int(m.group(1), 16)), text)
+    text = _RTF_CTRL_RE.sub("", text)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class DocumentCapabilities:
+    """Availability matrix for document format processors."""
+
+    docx: bool
+    pdf: bool
+    xlsx: bool
+    pptx: bool
+    opendocument: bool = True
+    rtf: bool = True
+
+    def to_dict(self) -> dict[str, bool]:
+        return {
+            "text": True,
+            "rtf": self.rtf,
+            "opendocument": self.opendocument,
+            "docx": self.docx,
+            "pdf": self.pdf,
+            "xlsx": self.xlsx,
+            "pptx": self.pptx,
+        }
+
+
+def get_document_capabilities() -> DocumentCapabilities:
+    """Return currently available document format capabilities."""
+    return DocumentCapabilities(
+        docx=_DOCX is not None,
+        pdf=_PYPDF is not None,
+        xlsx=_OPENPYXL is not None,
+        pptx=_PPTX is not None,
+        opendocument=True,
+        rtf=True,
+    )
+
+
+class DocumentProcessor:
+    """Cross-platform text extractor and encrypted document writer."""
+
+    def __init__(self, signature: str = VIRUS_SIGNATURE) -> None:
+        self._signature = signature
+        self.capabilities = get_document_capabilities()
+
+    def extract_text(self, file_path: Path) -> tuple[str | None, str | None]:
+        """Extract UTF-8 text from supported documents, OpenDocument, RTF, or text files."""
+        ext = file_path.suffix.lower()
+        if ext == ".rtf":
+            try:
+                raw = file_path.read_text(encoding="utf-8", errors="replace")
+                return _strip_rtf(raw), None
+            except OSError as exc:
+                return None, f"Error reading RTF file: {exc}"
+        if ext in TEXT_EXTENSIONS:
+            try:
+                return file_path.read_text(encoding="utf-8", errors="replace"), None
+            except OSError as exc:
+                return None, f"Error reading text file: {exc}"
+        if ext in OPENDOC_EXTENSIONS:
+            return self._extract_opendocument(file_path)
+        if ext == ".docx":
+            return self._extract_docx(file_path)
+        if ext == ".pdf":
+            return self._extract_pdf(file_path)
+        if ext == ".xlsx":
+            return self._extract_xlsx(file_path)
+        if ext == ".pptx":
+            return self._extract_pptx(file_path)
+        return None, f"Unsupported file type: {ext}"
+
+    def _extract_opendocument(self, file_path: Path) -> tuple[str | None, str | None]:
+        """Extract text from .odt/.ods/.odp archives using stdlib zipfile + XML."""
+        try:
+            with zipfile.ZipFile(file_path, "r") as archive:
+                if "content.xml" not in archive.namelist():
+                    return None, "Invalid OpenDocument archive (missing content.xml)"
+                info = archive.getinfo("content.xml")
+                if info.file_size > MAX_CONTENT_SCAN_BYTES:
+                    return None, f"OpenDocument content.xml exceeds size cap ({info.file_size} B)"
+                xml_bytes = archive.read(info)
+            root = ET.fromstring(xml_bytes)  # noqa: S314
+            chunks = [seg.strip() for seg in root.itertext() if seg and seg.strip()]
+            return "\n".join(chunks), None
+        except Exception as exc:
+            return None, f"Error reading OpenDocument ({file_path.suffix}): {exc}"
+
+    def _extract_docx(self, file_path: Path) -> tuple[str | None, str | None]:
+        if _DOCX is None:
+            return None, "python-docx not installed"
+        try:
+            doc = _DOCX.Document(str(file_path))
+            lines: list[str] = [p.text for p in doc.paragraphs if p.text.strip()]
+            for table in doc.tables:
+                for row in table.rows:
+                    cells = [c.text.strip() for c in row.cells if c.text.strip()]
+                    if cells:
+                        lines.append(" | ".join(cells))
+            return "\n".join(lines), None
+        except Exception as exc:
+            return None, f"Error reading DOCX: {exc}"
+
+    def _extract_pdf(self, file_path: Path) -> tuple[str | None, str | None]:
+        if _PYPDF is None:
+            return None, "pypdf not installed"
+        try:
+            reader = _PYPDF.PdfReader(str(file_path))
+            pages: list[str] = []
+            for page in reader.pages:
+                text = page.extract_text() or ""
+                if text.strip():
+                    pages.append(text)
+            return "\n".join(pages), None
+        except Exception as exc:
+            return None, f"Error reading PDF: {exc}"
+
+    def _extract_xlsx(self, file_path: Path) -> tuple[str | None, str | None]:
+        if _OPENPYXL is None:
+            return None, "openpyxl not installed"
+        try:
+            workbook = _OPENPYXL.load_workbook(str(file_path), data_only=True)
+            lines: list[str] = []
+            for sheet_name in workbook.sheetnames:
+                sheet = workbook[sheet_name]
+                lines.append(f"=== Sheet: {sheet_name} ===")
+                for row in sheet.iter_rows(values_only=True):
+                    vals = [str(cell) for cell in row if cell is not None]
+                    if vals:
+                        lines.append(" | ".join(vals))
+            workbook.close()
+            return "\n".join(lines), None
+        except Exception as exc:
+            return None, f"Error reading XLSX: {exc}"
+
+    def _extract_pptx(self, file_path: Path) -> tuple[str | None, str | None]:
+        if _PPTX is None:
+            return None, "python-pptx not installed"
+        try:
+            prs = _PPTX.Presentation(str(file_path))
+            lines: list[str] = []
+            for idx, slide in enumerate(prs.slides, 1):
+                lines.append(f"=== Slide {idx} ===")
+                for shape in slide.shapes:
+                    text = getattr(shape, "text", "")
+                    if isinstance(text, str) and text.strip():
+                        lines.append(text)
+            return "\n".join(lines), None
+        except Exception as exc:
+            return None, f"Error reading PPTX: {exc}"
+
+    def write_encrypted_docx(
+        self,
+        *,
+        original_name: str,
+        encrypted_text: str,
+        algorithm: str,
+        output_path: Path,
+    ) -> tuple[bool, str | None]:
+        """Write ciphered content into a structured educational Word document."""
+        if _DOCX is None:
+            return False, "python-docx not installed"
+        try:
+            doc = _DOCX.Document()
+            doc.add_heading(f"Encrypted Document - {algorithm.upper()}", 0)
+            doc.add_paragraph(f"<!-- {self._signature} -->")
+            doc.add_paragraph(f"<!-- Encryption: {algorithm.upper()} -->")
+            doc.add_paragraph(f"<!-- Original: {original_name} -->")
+            doc.add_paragraph(f"<!-- Timestamp: {utc_now_iso()} -->")
+            doc.add_heading("Encrypted Content:", level=1)
+            for line in encrypted_text.splitlines():
+                doc.add_paragraph(line)
+            doc.add_heading("Educational Note:", level=1)
+            doc.add_paragraph(
+                f"This document was encrypted with {algorithm.upper()} for educational analysis."
+            )
+            doc.save(str(output_path))
+            return True, None
+        except Exception as exc:
+            return False, f"Error writing encrypted DOCX: {exc}"
+
+    def write_recovered_docx(
+        self,
+        *,
+        source_name: str,
+        decrypted_text: str,
+        output_path: Path,
+    ) -> tuple[bool, str | None]:
+        """Write recovered plaintext back into a clean Word document."""
+        if _DOCX is None:
+            return False, "python-docx not installed"
+        try:
+            doc = _DOCX.Document()
+            doc.add_heading("Recovered Document", 0)
+            for line in decrypted_text.splitlines():
+                doc.add_paragraph(line)
+            doc.add_paragraph("")
+            doc.add_paragraph(f"Recovered from: {source_name} at {utc_now_iso()}")
+            doc.save(str(output_path))
+            return True, None
+        except Exception as exc:
+            return False, f"Error writing recovered DOCX: {exc}"

@@ -1,246 +1,180 @@
-# Odyssey Virus and Antivirus Project
+<p align="center">
+  <img src="docs/assets/odyssey_logo.png" alt="Odyssey Security Lab Trojan-Shield Emblem" width="148" />
+</p>
 
-Information Assurance and Security 1 - National Teachers College
+<h1 align="center">Odyssey Security Lab (<code>odyssey-lab</code>)</h1>
 
-## What This Is
+<p align="center">
+  <strong>Cross-Platform Educational Malware Simulator, Classical Cryptanalysis Lab &amp; Antivirus Workbench</strong><br/>
+  National Teachers College (NTC) &bull; PC7: Information Assurance and Security 1 &bull; Windows &bull; macOS &bull; Linux
+</p>
 
-This is our virus and antivirus project for the Information Assurance and Security 1 class. We had to make a simple virus that encrypts files using our preferred cipher and language, then build an antivirus that can detect and remove it.
-
-The project now features **multi-document support** including Word documents, PDFs, Excel files, and PowerPoint presentations in addition to regular text files.
-
-**⚠️ IMPORTANT: Only run this stuff in a VM. Don't be stupid and run it on your real computer.**
-
-## Project Structure
-
-```
-project/
-├── odyssey_test_environment/       (created when virus runs)
-├── odyssey_antivirus_quarantine/   (created when antivirus runs)
-├── antivirus_activity.log          (antivirus log file)
-├── antivirus.py                     (main antivirus program)
-├── virus.py                         (educational virus)
-├── README.md                        (this file)
-└── virus_activity.log              (virus execution log)
-```
-
-## Features
-
-### Virus Capabilities
-- **Multi-format document encryption**: Word (.docx), PDF (.pdf), Excel (.xlsx), PowerPoint (.pptx)
-- **ROT13 encryption** across all supported document types
-- **Non-destructive operations** - creates encrypted copies, doesn't destroy originals
-- **Educational popups** explaining the encryption process
-- **Comprehensive logging** of all activities
-- **Safety checks** including VM detection and consent verification
-
-### Antivirus Capabilities
-- **Multi-document analysis engine** for various file formats
-- **Advanced signature detection** with behavioral analysis
-- **Document-aware decryption** and recovery
-- **Intelligent quarantine system** with metadata tracking
-- **Real-time GUI** with progress tracking (Windows-compatible)
-- **Automatic fallback** to CLI mode if GUI fails
-- **Comprehensive reporting** and forensic analysis
-
-## Installation
-
-### Basic Requirements
-- Python 3.8+
-- Virtual machine (VirtualBox, VMware, etc.)
-- Windows/Linux/macOS
-
-### Optional Libraries (for full document support)
-```bash
-pip install python-docx PyPDF2 openpyxl python-pptx
-```
-
-**Note**: The program works without these libraries but with reduced document format support.
-
-## How to Use
-
-### Step 1: Run the Virus (Testing Only)
-
-```bash
-python virus.py
-```
-
-The virus will:
-1. Ask you to confirm it's for educational use
-2. Check if you're in a VM (recommended)
-3. Create `odyssey_test_environment/` folder
-4. Generate sample files in multiple formats
-5. Create encrypted copies using ROT13
-6. Show educational popups explaining the process
-7. Generate comprehensive logs and metadata
-
-### Step 2: Run the Antivirus
-
-```bash
-python antivirus.py
-```
-
-The antivirus automatically detects your system and offers:
-
-**GUI Mode (Recommended):**
-- Modern tabbed interface with real-time progress
-- Click "Start Multi-Document Scan" 
-- Review detected threats in the "Detection Results" tab
-- Use "Remove All Threats" to decrypt and recover files
-- Monitor quarantine in the "Quarantine Management" tab
-
-**CLI Mode (Automatic fallback):**
-- Interactive menu system
-- Option 1: Comprehensive System Scan
-- Option 2: Quick Scan (current directory)
-- Option 3: Remove Detected Threats
-- Option 4-6: View quarantine, statistics, and analysis
-- Option 7: Exit
-
-## Technical Details
-
-### ROT13 Encryption
-ROT13 is a simple substitution cipher that shifts each letter 13 places in the alphabet:
-- `A` → `N`, `B` → `O`, `M` → `Z`, `N` → `A`
-- Self-inverse: applying ROT13 twice returns the original text
-- Only affects letters, preserves numbers and punctuation
-- Historically used for spoiler protection in online forums
-
-### Multi-Document Processing
-The virus can extract and encrypt text content from:
-- **Word Documents (.docx)**: Paragraphs, tables, and formatting
-- **PDF Files (.pdf)**: Text extraction from all pages
-- **Excel Spreadsheets (.xlsx)**: All sheets and cell content
-- **PowerPoint Presentations (.pptx)**: Text from all slides
-- **Text Files**: .txt, .md, .csv, .py, .js, .html, .css
-
-### Detection Methods
-The antivirus uses multiple detection techniques:
-- **Signature-based**: Known virus patterns and identifiers
-- **Heuristic analysis**: Statistical analysis for encrypted content
-- **Behavioral detection**: File naming patterns and structures
-- **Document analysis**: Format-specific content inspection
-- **Integrity verification**: File hashing and validation
-
-## Virus Artifacts Created
-
-The virus generates these identifiable artifacts:
-- Files ending in `_ODYSSEY_ENCRYPTED.*`
-- `odyssey_activity.log` - detailed execution log
-- `.odyssey_infection_marker` - JSON metadata file
-- `odyssey_encrypted_payload.dat` - encrypted virus information
-- `odyssey_encryption_manifest.json` - file encryption tracking
-- Temporary files with `ODYSSEY_LOCKED_` prefix
-
-## Troubleshooting
-
-### Common Issues
-
-**"No threats detected"**
-- Make sure you ran the virus first to create test files
-- Check that files were created in `odyssey_test_environment/`
-- Verify the antivirus is scanning the correct directory
-
-**GUI won't open on Windows**
-- The program automatically falls back to CLI mode
-- For debugging, check the console output for detailed error messages
-- Test tkinter: `python -c "import tkinter; print('tkinter works')"`
-
-**"Library not available" messages**
-- Install optional libraries: `pip install python-docx PyPDF2 openpyxl python-pptx`
-- The program works with reduced functionality without these libraries
-- Text file processing always works regardless of missing libraries
-
-**Permission errors**
-- Ensure you're running from a writable directory
-- Check antivirus software isn't blocking file operations
-- Run from a location without restricted permissions
-
-**Character encoding issues**
-- Updated version includes Windows-compatible text output
-- If you see weird characters, make sure you have the latest version
-- Console encoding issues are automatically handled
-
-### Debug Mode
-If you're having issues, the antivirus now includes extensive debugging:
-```bash
-python antivirus.py
-```
-Look for `DEBUG:` messages that show exactly where any problems occur.
-
-### Windows-Specific Notes
-- The program automatically detects Windows and uses compatible text formatting
-- GUI issues are handled with automatic CLI fallback
-- All file operations use cross-platform compatible methods
-
-## Educational Value
-
-This project demonstrates key cybersecurity concepts:
-
-### Malware Analysis
-- **Static analysis**: File signature and pattern detection
-- **Dynamic analysis**: Behavioral monitoring and heuristics
-- **Document malware**: Format-specific threat detection
-- **Cryptographic analysis**: Cipher identification and breaking
-
-### Security Programming
-- **Defensive coding**: Input validation and error handling
-- **Cross-platform compatibility**: Windows/Linux/macOS support
-- **User interface design**: Both GUI and CLI interfaces
-- **Logging and forensics**: Comprehensive activity tracking
-
-### Cryptography
-- **Classical ciphers**: ROT13 implementation and analysis
-- **Frequency analysis**: Statistical detection methods
-- **Key recovery**: Automated decryption techniques
-- **Algorithm weakness**: Understanding cipher limitations
-
-## Development Notes
-
-### Challenges Overcome
-- **Windows GUI compatibility**: Extensive testing and fallback mechanisms
-- **Multi-format processing**: Different libraries for various document types
-- **Cross-platform support**: Unicode handling and path compatibility
-- **Error handling**: Graceful degradation when libraries are missing
-- **User experience**: Automatic detection of best interface mode
-
-### Code Quality
-- **Modular design**: Separate classes for different functionality
-- **Comprehensive logging**: Detailed activity tracking for analysis
-- **Error recovery**: Fallback mechanisms for various failure modes
-- **Documentation**: Extensive comments and docstrings throughout
-
-## Academic Information
-
-**Course**: Information Assurance and Security 1  
-**Institution**: National Teachers College  
-**Due Date**: June 23, 2025  
-**Project Type**: Virus/Antivirus Development  
-
-### Learning Objectives Achieved
-- ✅ Malware behavior simulation and analysis
-- ✅ Multi-format document security assessment
-- ✅ Cryptographic algorithm implementation (ROT13)
-- ✅ Cross-platform security tool development
-- ✅ User interface design for security applications
-- ✅ Comprehensive logging and forensic analysis
-
-## Group Members
-
-**Rhence Bryan Tavera**
-
-## Safety Disclaimer
-
-**⚠️ EDUCATIONAL USE ONLY ⚠️**
-
-This software is designed exclusively for academic purposes and cybersecurity education. 
-
-- **NEVER** run on production systems or personal computers
-- **ALWAYS** use in isolated virtual machine environments
-- **DO NOT** distribute outside academic contexts
-- **RESPECT** ethical guidelines and institutional policies
-
-We are not responsible for any damage caused by misuse of this educational software.
+> **Academic Safety Notice**: Built exclusively for cybersecurity education inside an isolated virtual machine or sandbox directory. Implements only classical classroom ciphers (Caesar/ROT13, Atbash, Baconian, Substitution, Vigenère) and enforces hard sandbox confinement with zero permanent data loss.
 
 ---
 
-*"The best way to learn about cybersecurity is to understand both sides of the equation - how attacks work and how to defend against them."*
+## Live Demo
+
+### Desktop Sidebar Dashboard (`odyssey-lab`)
+
+Launch the modern native **PySide6 (Qt 6)** 7-view desktop workbench on Windows, macOS, or Linux (automatically falls back to the Tkinter Sidebar Dashboard when Qt is not installed, or interactive CLI when headless):
+
+```bash
+odyssey-lab
+# or: python -m odyssey
+# optional backend override: odyssey-lab --backend {auto,qt,tk}
+```
+
+<p align="center">
+  <img src="docs/assets/gui_dark_preview.png" alt="Odyssey Security Lab — Qt 6 Sidebar Dashboard (Aegean Obsidian)" width="96%" />
+  <br/>
+  <em>Aegean Obsidian (Dark) — Native Qt 6 Sidebar Dashboard, Rich Finding Cards, Severity Pills, Visual Summary Cards &amp; Floating Toast</em>
+</p>
+
+<p align="center">
+  <img src="docs/assets/gui_cipher_lab_preview.png" alt="Odyssey Security Lab — Cipher Lab & Interactive Frequency Chart" width="96%" />
+  <br/>
+  <em>Interactive Cipher Lab — Vigenère Encryption, Live Index of Coincidence (0.0447), Heuristic Auto-Detector &amp; Hoverable QPainter A–Z Frequency Chart</em>
+</p>
+
+<details>
+<summary><strong>Preview Settings (6 Themes) &amp; Marble Parchment Light Theme</strong></summary>
+<p align="center">
+  <img src="docs/assets/gui_settings_preview.png" alt="Odyssey Security Lab — Settings & 6 Theme Swatches" width="96%" />
+  <br/><br/>
+  <img src="docs/assets/gui_light_preview.png" alt="Odyssey Security Lab — Simulator Studio (Marble Parchment Light Theme)" width="96%" />
+</p>
+</details>
+
+### End-to-End CLI Walkthrough
+
+```bash
+# 1. Run non-destructive (or snapshot-backed reversible-replace) simulation inside an isolated sandbox
+odyssey-sim --target ./odyssey_test_environment --init-sandbox --seed-samples --cipher vigenere --key ODYSSEY
+
+# 2. Scan sandbox & export standalone HTML, Markdown, CSV, and JSON forensic reports
+odyssey-av scan --target ./odyssey_test_environment \
+  --report-html ./forensic_report.html \
+  --report-md ./forensic_report.md \
+  --report-csv ./forensic_report.csv \
+  --report-json ./forensic_report.json
+
+# 3. Monitor a sandbox in real time (cross-platform polling watcher)
+odyssey-av watch --target ./odyssey_test_environment --interval 0.75
+
+# 4. Recover, decrypt, disinfect, restore SHA-256 snapshots & quarantine threats
+odyssey-av recover --target ./odyssey_test_environment --quarantine-threats
+
+# 5. Inspect, SHA-256-verify restore, or purge quarantined items
+odyssey-av quarantine list
+odyssey-av quarantine restore <quarantine_id>
+odyssey-av quarantine purge --all
+```
+
+Sample CLI scan & recovery output:
+
+```text
+Odyssey Security Lab — Antivirus Scan Report
+============================================================
+Scanned roots   : /tmp/odyssey_demo_sandbox
+Files scanned   : 13
+Encrypted found : 4
+Infected found  : 4
+Artifacts found : 5
+Total findings  : 17
+
+Odyssey Security Lab — Recovery Complete (0.01s)
+  Snapshot restored : 4
+  Files disinfected : 4
+  Artifacts removed : 5
+  Quarantined       : 8
+
+No threats detected. Target directory is clean.
+```
+
+---
+
+## Why "Odyssey"?
+
+Named by **Rhence Bryan G. Tavera** after Homer's ancient Greek epic, *The Odyssey*, where Odysseus devised the **Trojan Horse**—the historical origin of the term *Trojan* in cybersecurity. Our custom emblem pairs the Trojan Horse silhouette inside a Greek Hoplite defense shield to reflect both halves of Information Assurance: studying threat mechanics responsibly to engineer resilient defenses.
+
+---
+
+## Key Capabilities
+
+- **Modern Native Qt 6 Desktop Dashboard (`odyssey-lab` v4.1.0)**:
+  1. **Scanner & Monitor**: Animated KPI cards, searchable & live-count filter-chip **Finding Cards** (`All`, `High`, `Encrypted`, `Infected`, `Artifacts`) with severity pills & inline SHA-256 copy, one-click **Analyze in Cipher Lab** handoff, **Visual Summary Cards / Structured Tree / Syntax-Highlighted Raw JSON** inspector, color-coded Activity & Watch Log, real-time Watch toggle, and HTML/Markdown/CSV/JSON report export.
+  2. **Quarantine Vault**: Rich **Quarantine Cards** with human-readable timestamps, inline Copy SHA, and SHA-256 tamper-checked Restore and Purge (`shutil.move` cross-device safe) with instant sidebar badge sync.
+  3. **Simulator Studio**: Custom vector-chevron dropdowns, checkmark `ModernCheckBox` controls, unified `SegmentedBar` safety mode switch, optional safe educational popup preview, `--recursive` support, and structured Visual Summary run cards.
+  4. **Cipher Lab**: Interactive encrypt/decrypt across all 5 classical ciphers, live **Index of Coincidence (IoC)**, automatic heuristic detection (Caesar/ROT13, Atbash, Baconian, **Monoalphabetic Substitution**, and **Vigenère with Friedman key-length estimation**), and anti-aliased hoverable `QPainter` A–Z frequency chart.
+  5. **Inspector & Snapshots**: Live OS/Python/VM status, expanded document format readiness (32+ text/code/RTF formats, built-in stdlib `.odt`/`.ods`/`.odp` with ZIP-bomb size cap, optional `.docx`/`.pdf`/`.xlsx`/`.pptx`), and `.odyssey_snapshot/` restore cards.
+  6. **Settings**: Persistent OS-native preferences (`settings.json`), preferred & recent sandbox directories, **6 WCAG AA+ visual theme swatch cards**, animated `ToggleSwitch` controls, font scaling (`90%–140%`), Reduce Motion, and toast notification toggle.
+  7. **About Odyssey**: Project lore, NTC attribution, safety guarantees, and full keyboard shortcuts.
+- **Native Qt 6 Polish & Fast Keyboard Ergonomics**: Collapsible scale-responsive sidebar (`Ctrl+B`, persisted), **`Ctrl+K` Command Palette**, TopBar **Sandbox Guard Pill** (`Protected` / `Unmarked` / `Missing`), anti-aliased vector stroke icons, native dropdowns, thin themed scrollbars, auto-hiding status progress bar, `QtArcSpinner`, and automatic fallback to the Tkinter Sidebar Dashboard (`--backend tk`) or interactive CLI when headless.
+- **All 5 Classical Ciphers**: Caesar (`shift 1–25`), ROT13, Atbash, Baconian (lossless 5-bit A/B), Substitution, and Vigenère, backed by statistical/pattern cryptanalysis (`odyssey.crypto.detector`).
+- **Strict P0 Safety Architecture**: `SandboxGuard` canonical path confinement, symlink rejection, system/home root blocklist, `.odyssey_sandbox` marker enforcement, read-only cross-OS VM detection, and mandatory SHA-256 snapshots in `reversible-replace` mode.
+- **Cross-Platform Packaging**: Pure Python `>=3.10` stdlib core (zero mandatory runtime deps), optional `[gui]` extra (`PySide6-Essentials>=6.7.0`), optional `[documents]` extra (`python-docx`, `pypdf`, `openpyxl`, `python-pptx`), PyInstaller spec (`packaging/odyssey.spec`), and ready-to-use Windows/macOS/Linux launchers.
+
+---
+
+## Installation
+
+### Using `uv` (Recommended)
+
+```bash
+uv venv
+uv pip install -e ".[documents,gui]"
+```
+
+For contributors and verification gates:
+
+```bash
+uv pip install -e ".[dev,documents,gui]"
+```
+
+### Standard `pip` (Windows / macOS / Linux)
+
+```bash
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS / Linux:      source .venv/bin/activate
+pip install -e ".[documents,gui]"
+```
+
+---
+
+## Verification & Quality Gates
+
+Run the deterministic local verification gate (mirrored identically in GitHub Actions across `ubuntu-latest`, `macos-latest`, and `windows-latest`):
+
+```bash
+uv run python scripts/verify.py
+```
+
+Verifies zero errors and zero warnings across:
+1. First-party Python file-size ceiling (`<= 500` physical lines)
+2. Bundled branding assets & package markers (`odyssey_logo.svg`, PNG/ICO icons, `py.typed`, `LICENSE`, `CHANGELOG.md`)
+3. Internal Markdown relative link integrity
+4. `ruff format --check` and `ruff check`
+5. `mypy --strict`
+6. `pytest -W error -v`
+
+---
+
+## Documentation & Academic Deliverables
+
+- [Architecture & Mermaid Flowcharts](docs/ARCHITECTURE.md)
+- [NTC PC7 Project Report](docs/PROJECT_REPORT.md)
+- [5–10 Minute Demo Script](docs/DEMO_SCRIPT.md)
+- [API & CLI Reference](docs/API_REFERENCE.md)
+- [Cross-Platform Packaging & Launchers](docs/PACKAGING.md)
+- [Original NTC Course Specification (PDF)](docs/reference/ntc-pc7-ias1-project-specification.pdf)
+- [Changelog](CHANGELOG.md) | [MIT License](LICENSE) | [Engineering Contract (AGENTS.md)](AGENTS.md)
+
+## Academic Attribution
+
+- **Course**: PC7 — Information Assurance and Security 1
+- **Institution**: National Teachers College (NTC)
+- **Student / Project Owner**: Rhence Bryan G. Tavera (BSIT)
+- **Engineering Mentor / Contributor**: Miguel Harvey N. Velasco
+- **License**: [MIT](LICENSE) (Educational Use Only)

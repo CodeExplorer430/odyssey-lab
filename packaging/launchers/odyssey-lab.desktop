@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Odyssey Security Lab
+Comment=Cross-Platform Educational Malware Simulator & Antivirus Workbench
+Exec=odyssey-lab
+Icon=odyssey-lab
+Terminal=false
+Categories=Education;Security;Utility;
+Keywords=cybersecurity;antivirus;cryptography;odyssey;sandbox;

@@ -1,0 +1,33 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments & local lockfiles
+.venv/
+venv/
+env/
+uv.lock
+
+# Packaging & build outputs
+build/
+dist/
+*.egg-info/
+
+# Runtime simulation logs & default sandboxes
+*.log
+odyssey_test_environment/
+odyssey_antivirus_quarantine/
+.odyssey_sandbox/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,350 @@
+"""Automated headless Qt 6 (PySide6) UI tests for Odyssey Security Lab."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+
+PySide6 = pytest.importorskip("PySide6")
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+
+from odyssey.antivirus.quarantine import QuarantineManager  # noqa: E402
+from odyssey.antivirus.scanner import AntivirusScanner  # noqa: E402
+from odyssey.cli.lab_cli import build_parser  # noqa: E402
+from odyssey.config import load_preferences  # noqa: E402
+from odyssey.crypto.detector import compute_letter_frequencies  # noqa: E402
+from odyssey.gui.palettes import THEME_ORDER, THEMES  # noqa: E402
+from odyssey.models import SimulationConfig, SimulationMode  # noqa: E402
+from odyssey.qt_gui.charts import FrequencyChartWidget  # noqa: E402
+from odyssey.qt_gui.chrome import COLLAPSED_SIDEBAR_WIDTH, VIEW_ORDER  # noqa: E402
+from odyssey.qt_gui.controls import (  # noqa: E402
+    ModernCheckBox,
+    SegmentedBar,
+    StyledComboBox,
+    ToggleSwitch,
+)
+from odyssey.qt_gui.icons import make_icon  # noqa: E402
+from odyssey.qt_gui.stylesheet import build_qss  # noqa: E402
+from odyssey.qt_gui.summary_panel import VisualSummaryPanel  # noqa: E402
+from odyssey.qt_gui.view_quarantine import (  # noqa: E402
+    QuarantineCardList,
+    format_quarantine_timestamp,
+)
+from odyssey.qt_gui.window import OdysseyQtWindow  # noqa: E402
+from odyssey.safety.sandbox import SandboxGuard  # noqa: E402
+from odyssey.simulator.engine import OdysseySimulator  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp() -> QApplication:
+    app = QApplication.instance()
+    if isinstance(app, QApplication):
+        return app
+    return QApplication([])
+
+
+def test_qss_and_icons_for_all_themes(qapp: QApplication) -> None:
+    for key in THEME_ORDER:
+        pal = THEMES[key]
+        qss = build_qss(pal, font_scale=1.1)
+        assert pal.bg in qss
+        assert pal.accent in qss
+
+    for name in (
+        "shield",
+        "vault",
+        "flask",
+        "key",
+        "cpu",
+        "sliders",
+        "info",
+        "search",
+        "copy",
+        "folder",
+        "play",
+        "restore",
+        "trash",
+        "eye",
+        "download",
+        "palette",
+        "check",
+        "alert",
+        "close",
+        "sidebar-collapse",
+        "sidebar-expand",
+    ):
+        icon = make_icon(name, "#D4AF37", 18)
+        assert not icon.pixmap(18, 18).isNull()
+
+
+def test_window_views_themes_and_toasts(qapp: QApplication, tmp_path: Path) -> None:
+    sandbox = tmp_path / "sandbox"
+    SandboxGuard.initialize(sandbox)
+    cfg = tmp_path / "prefs.json"
+
+    win = OdysseyQtWindow(
+        initial_target=sandbox,
+        quarantine_dir=tmp_path / "vault",
+        initial_theme="dark",
+        reduce_motion=True,
+        config_path=cfg,
+    )
+    try:
+        win.show()
+        qapp.processEvents()
+        for view_key in VIEW_ORDER:
+            win.select_view(view_key)
+            qapp.processEvents()
+            assert win.active_view == view_key
+
+        for theme_key in THEME_ORDER:
+            win.apply_theme(theme_key)
+            qapp.processEvents()
+            assert win.theme_key == theme_key
+
+        win.toasts.show_toast("Test", "Toast message", level="success", duration_ms=0)
+        win.toasts.show_toast(
+            "Threat Detected",
+            "hello_demo_ODYSSEY_INFECTED.py: File contains 2 Odyssey infection markers.",
+            level="warning",
+            duration_ms=0,
+        )
+        qapp.processEvents()
+        assert win.toasts.isVisible()
+        assert len(win.toasts._cards) == 2
+        assert win.toasts.height() >= sum(c.minimumHeight() for c in win.toasts._cards)
+    finally:
+        win.close()
+
+
+def test_collapsible_sidebar_and_inspector_no_duplicate_refresh(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    sandbox = tmp_path / "sb"
+    SandboxGuard.initialize(sandbox)
+    cfg = tmp_path / "settings.json"
+
+    win = OdysseyQtWindow(
+        initial_target=sandbox,
+        quarantine_dir=tmp_path / "vault",
+        reduce_motion=True,
+        font_scale=1.2,
+        config_path=cfg,
+    )
+    try:
+        win.show()
+        qapp.processEvents()
+        assert not win.sidebar.is_collapsed
+        assert win.sidebar.width() >= 300  # Scales with 1.2x font_scale so labels never clip
+
+        win.sidebar.toggle_collapsed()
+        qapp.processEvents()
+        assert win.sidebar.is_collapsed
+        assert win.sidebar.width() == COLLAPSED_SIDEBAR_WIDTH
+        assert load_preferences(cfg).sidebar_collapsed is True
+
+        # Repeated Inspector refreshes must leave zero duplicate Refresh buttons or orphaned layouts
+        win.select_view("inspector")
+        for _ in range(3):
+            win.inspector_view.refresh()
+        qapp.processEvents()
+        refresh_buttons = [
+            btn
+            for btn in win.inspector_view.findChildren(QPushButton)
+            if btn.text() == "Refresh" and not btn.isHidden()
+        ]
+        assert len(refresh_buttons) == 1
+    finally:
+        win.close()
+
+
+def test_finding_cards_filter_and_visual_summary(qapp: QApplication, tmp_path: Path) -> None:
+    sandbox = tmp_path / "sim_box"
+    guard = SandboxGuard.initialize(sandbox)
+    sim_cfg = SimulationConfig(
+        target_dir=sandbox,
+        cipher_name="vigenere",
+        cipher_key="ODYSSEY",
+        mode=SimulationMode.NON_DESTRUCTIVE,
+        seed_samples=True,
+    )
+    sim_report = OdysseySimulator(sim_cfg).run(guard)
+    scan_report = AntivirusScanner().scan([sandbox])
+
+    win = OdysseyQtWindow(
+        initial_target=sandbox,
+        quarantine_dir=tmp_path / "vault",
+        reduce_motion=True,
+        config_path=tmp_path / "prefs.json",
+    )
+    try:
+        win.scanner_view.display_report(scan_report)
+        qapp.processEvents()
+        fl = win.scanner_view.finding_list
+        total = fl.visible_count()
+        assert total == scan_report.threats_detected
+        assert total > 0
+
+        fl.set_filter("ENCRYPTED")
+        qapp.processEvents()
+        assert fl.visible_count() == scan_report.encrypted_files_found
+
+        fl.set_filter("ARTIFACT")
+        qapp.processEvents()
+        assert fl.visible_count() == scan_report.artifacts_found
+
+        fl.set_filter("ALL")
+        qapp.processEvents()
+        assert fl.visible_count() == total
+
+        # Selecting a finding populates VisualSummaryPanel across all 3 view modes
+        sp = win.scanner_view.summary_panel
+        fl.finding_selected.emit(scan_report.findings[0])
+        for mode in ("summary", "tree", "json"):
+            sp.set_mode(mode)
+            qapp.processEvents()
+            assert sp.mode == mode
+
+        # Simulator view also renders structured Visual Summary
+        win.simulator_view.display_report(sim_report)
+        qapp.processEvents()
+    finally:
+        win.close()
+
+
+def test_quarantine_cards_and_frequency_chart(qapp: QApplication, tmp_path: Path) -> None:
+    sample = tmp_path / "suspect.txt"
+    sample.write_text("ODYSSEY_TEST_CONTENT", encoding="utf-8")
+    qm = QuarantineManager(tmp_path / "vault")
+    qm.quarantine_file(sample, reason="Unit test quarantine")
+
+    qlist = QuarantineCardList(palette=THEMES["dark"])
+    qlist.set_records(qm.list_records())
+    qapp.processEvents()
+    qlist.close()
+
+    chart = FrequencyChartWidget(palette=THEMES["dark"])
+    chart.reduce_motion = True
+    chart.resize(640, 200)
+    freqs = compute_letter_frequencies("Sing to me of the man, Muse, the man of twists and turns.")
+    chart.set_frequencies(freqs)
+    qapp.processEvents()
+    pix = chart.grab()
+    assert not pix.isNull()
+    chart.close()
+
+    panel = VisualSummaryPanel(palette=THEMES["light"])
+    panel.set_data({"status": "ok", "count": 3}, title="Smoke")
+    assert panel.mode == "summary"
+    panel.close()
+
+
+def test_settings_persistence_and_cli_backend_flag(qapp: QApplication, tmp_path: Path) -> None:
+    cfg = tmp_path / "settings.json"
+    sandbox = tmp_path / "remembered_sandbox"
+    sandbox.mkdir()
+
+    win = OdysseyQtWindow(
+        initial_target=sandbox,
+        quarantine_dir=tmp_path / "vault",
+        initial_theme="spartan",
+        reduce_motion=True,
+        config_path=cfg,
+    )
+    try:
+        win.settings_view._pick_theme("cypress")
+        win.settings_view._handle_save()
+        qapp.processEvents()
+    finally:
+        win.close()
+
+    reloaded = load_preferences(cfg)
+    assert reloaded.theme == "cypress"
+    assert reloaded.preferred_sandbox_dir == str(sandbox.resolve())
+
+    args = build_parser().parse_args(["--backend", "qt", "--theme", "cypress"])
+    assert args.backend == "qt"
+    assert args.theme == "cypress"
+
+
+def test_modern_controls_command_palette_and_sandbox_status(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    # 1. Custom painted controls render cleanly
+    pal = THEMES["light"]
+    cb = StyledComboBox(pal)
+    cb.addItems(["Alpha", "Beta"])
+    assert not cb.grab().isNull()
+
+    chk = ModernCheckBox("Consent", palette=pal)
+    chk.setChecked(True)
+    assert not chk.grab().isNull()
+
+    sw = ToggleSwitch("Reduce Motion", palette=pal, reduce_motion=True)
+    sw.setChecked(True)
+    assert sw.isChecked()
+    assert not sw.grab().isNull()
+
+    seg = SegmentedBar((("a", "One"), ("b", "Two")), initial="a")
+    seg.set_active("b", emit=True)
+    assert seg.active_key == "b"
+
+    # 2. Human-friendly quarantine timestamp formatting
+    assert "Dec 29, 2026" in format_quarantine_timestamp("2026-12-29T19:34:32+00:00")
+    assert format_quarantine_timestamp("custom-ts") == "custom-ts"
+
+    # 3. Sandbox Guard pill transitions + Command Palette fuzzy search & badges
+    missing_dir = tmp_path / "does_not_exist"
+    win = OdysseyQtWindow(
+        initial_target=missing_dir,
+        quarantine_dir=tmp_path / "vault",
+        reduce_motion=True,
+        config_path=tmp_path / "prefs.json",
+    )
+    try:
+        win.show()
+        qapp.processEvents()
+        assert win.top_bar.sandbox_status_text == "Missing"
+
+        missing_dir.mkdir()
+        win.top_bar.refresh_sandbox_status()
+        assert win.top_bar.sandbox_status_text == "Unmarked"
+
+        SandboxGuard.initialize(missing_dir)
+        win.top_bar.refresh_sandbox_status()
+        assert win.top_bar.sandbox_status_text == "Protected"
+
+        win.sidebar.set_badge("scanner", 5, live=False)
+        win.sidebar.set_badge("quarantine", 2)
+
+        dlg = win.open_command_palette()
+        qapp.processEvents()
+        assert dlg.visible_count() >= 15
+        dlg.search_input.setText("Cipher Lab")
+        qapp.processEvents()
+        assert dlg.visible_count() >= 1
+        dlg._run_selected()
+        qapp.processEvents()
+        assert win.active_view == "cipher_lab"
+
+        # 4. Cipher Lab live auto-detect updates cleanly for Substitution & handoff
+        sub_idx = win.cipher_view._cipher_cb.findData("substitution")
+        assert sub_idx >= 0
+        win.cipher_view._cipher_cb.setCurrentIndex(sub_idx)
+        win.cipher_view._encrypt()
+        qapp.processEvents()
+        assert "Substitution" in win.cipher_view.detect_text
+
+        rot13_sample = (
+            "Guvf rqhpngvbany plorefrphevgl ercbeg rkcynvaf ubj pynffvpny pvcuref "
+            "genafsbez cynvagrkg zrffntrf naq ubj na nagvivehf fpnaare qrgrpgf gurz."
+        )
+        win.cipher_view.load_ciphertext(rot13_sample, "demo_ODYSSEY_ENCRYPTED.txt")
+        qapp.processEvents()
+        assert "ROT13" in win.cipher_view.detect_text
+    finally:
+        win.close()

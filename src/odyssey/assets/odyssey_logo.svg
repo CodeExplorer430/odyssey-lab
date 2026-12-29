@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Odyssey Security Lab Trojan Shield Emblem">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F3D371"/>
+      <stop offset="50%" stop-color="#D4AF37"/>
+      <stop offset="100%" stop-color="#9A7411"/>
+    </linearGradient>
+    <linearGradient id="tealGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app badge -->
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="url(#bgGrad)" stroke="url(#goldGrad)" stroke-width="5"/>
+
+  <!-- Subtle Greek key / cyber accent ring -->
+  <circle cx="128" cy="128" r="96" fill="none" stroke="#14B8A6" stroke-width="2" stroke-dasharray="10 6" opacity="0.55"/>
+
+  <!-- Greek Hoplite Shield -->
+  <path d="M128 36 L202 64 V126 C202 174 169 208 128 222 C87 208 54 174 54 126 V64 Z"
+        fill="#0B1120" stroke="url(#goldGrad)" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M128 48 L190 72 V125 C190 166 162 195 128 208 C94 195 66 166 66 125 V72 Z"
+        fill="none" stroke="url(#tealGrad)" stroke-width="2.5" opacity="0.85"/>
+
+  <!-- Stylized Trojan Horse Profile Silhouette -->
+  <path d="M96 176
+           L102 138
+           C94 134 86 128 84 118
+           L78 106
+           L94 98
+           L108 78
+           L118 68
+           L126 78
+           C142 74 158 84 164 100
+           C169 114 164 132 154 146
+           L164 176 Z"
+        fill="url(#goldGrad)"/>
+
+  <!-- Trojan Horse geometric eye & circuit bridle accents -->
+  <circle cx="109" cy="96" r="4" fill="#0B1120"/>
+  <path d="M126 92 L148 104 L142 126 L154 136" fill="none" stroke="#0B1120" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="148" cy="104" r="3.5" fill="#14B8A6"/>
+  <circle cx="142" cy="126" r="3.5" fill="#14B8A6"/>
+
+  <!-- Shield base accent chevron -->
+  <path d="M108 188 L128 198 L148 188" fill="none" stroke="#14B8A6" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

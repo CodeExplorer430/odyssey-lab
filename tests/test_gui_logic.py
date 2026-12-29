@@ -1,0 +1,132 @@
+"""Headless tests for GuiController, 6 WCAG themes, PopupRegistry, and summaries."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from odyssey.gui import (
+    THEMES,
+    GuiController,
+    GuiEvent,
+    MotionManager,
+    PopupRegistry,
+    cipher_label,
+    contrast_ratio,
+    ease_out_cubic,
+    finding_label,
+    format_readable_summary,
+)
+from odyssey.models import SimulationConfig, SimulationMode
+
+
+def test_all_six_themes_meet_wcag_aa_contrast_ratios() -> None:
+    assert len(THEMES) == 6
+    for key, pal in THEMES.items():
+        assert contrast_ratio(pal.text, pal.bg) >= 4.5, f"{key}: text/bg"
+        assert contrast_ratio(pal.text, pal.surface) >= 4.5, f"{key}: text/surface"
+        assert contrast_ratio(pal.text, pal.card) >= 4.5, f"{key}: text/card"
+        assert contrast_ratio(pal.text, pal.input_bg) >= 4.5, f"{key}: text/input_bg"
+        assert contrast_ratio(pal.muted, pal.surface) >= 4.5, f"{key}: muted/surface"
+        assert contrast_ratio(pal.muted, pal.card) >= 4.5, f"{key}: muted/card"
+        assert contrast_ratio(pal.accent_fg, pal.accent) >= 4.5, f"{key}: accent_fg/accent"
+        assert contrast_ratio(pal.accent, pal.surface) >= 4.5, f"{key}: accent/surface"
+
+
+def test_motion_manager_reduce_motion_and_easing() -> None:
+    assert ease_out_cubic(0.0) == 0.0
+    assert ease_out_cubic(1.0) == 1.0
+    assert 0.8 < ease_out_cubic(0.5) < 0.9
+
+    frames: list[list[float]] = []
+    motion = MotionManager(root=None, reduce_motion=True)
+    motion.animate_series([0.0, 0.0], [0.5, 1.0], frames.append)
+    assert frames == [[0.5, 1.0]]
+
+
+def test_popup_registry_and_readable_summary_formatter() -> None:
+    dismissed: list[str] = []
+    registry = PopupRegistry(root=None)
+    registry.register(lambda: dismissed.append("menu_1"))
+    registry.register(lambda: dismissed.append("tooltip_1"))
+    registry.dismiss_all()
+    assert dismissed == ["menu_1", "tooltip_1"]
+
+    assert "Vigenere" in cipher_label("vigenere")
+    assert finding_label("encrypted_file") == "Encrypted File"
+    summary = format_readable_summary(
+        {
+            "run_id": "run_001",
+            "mode": "non-destructive",
+            "cipher_name": "vigenere",
+            "target_dir": "/tmp/box",
+            "duration_seconds": 0.12,
+            "files_discovered": 4,
+            "files_encrypted": 4,
+            "files_infected": 4,
+            "files_locked_and_restored": 4,
+            "snapshot_id": None,
+        },
+        title="Simulation Run Summary",
+    )
+    assert "Simulation Run Summary" in summary
+    assert "Non-Destructive Copy" in summary
+    assert "{" not in summary
+
+
+def test_gui_controller_async_sim_scan_watch_and_recovery(
+    sandbox_dir: Path, tmp_path: Path
+) -> None:
+    controller = GuiController(quarantine_dir=tmp_path / "gui_q")
+
+    sim_cfg = SimulationConfig(
+        target_dir=sandbox_dir,
+        cipher_name="vigenere",
+        cipher_key="ODYSSEY",
+        mode=SimulationMode.NON_DESTRUCTIVE,
+        lock_duration_seconds=0.0,
+        require_consent=False,
+        allow_non_vm=True,
+    )
+    assert controller.start_simulation(sim_cfg, init_sandbox=False) is True
+    events = _wait_until(controller, "idle")
+    sim_events = [e for e in events if e.kind == "sim_complete"]
+    progress_events = [e for e in events if e.kind == "progress"]
+    assert len(sim_events) == 1
+    assert sim_events[0].payload.files_encrypted == 2
+    assert any(p.payload[0] == 100 for p in progress_events)
+
+    assert controller.start_scan([sandbox_dir]) is True
+    events = _wait_until(controller, "idle")
+    scan_events = [e for e in events if e.kind == "scan_complete"]
+    assert len(scan_events) == 1
+    assert scan_events[0].payload.threats_detected > 0
+
+    assert controller.start_watch(sandbox_dir, poll_interval=0.25) is True
+    assert controller.is_watching is True
+    time.sleep(0.05)
+    controller.stop_watch()
+    watch_events = _wait_until(controller, "watch_stopped")
+    assert any(e.kind == "watch_stopped" for e in watch_events)
+    assert controller.is_watching is False
+
+    assert controller.start_recovery(sandbox_dir, quarantine_threats=True) is True
+    events = _wait_until(controller, "idle")
+    rec_events = [e for e in events if e.kind == "recovery_complete"]
+    assert len(rec_events) == 1
+    assert rec_events[0].payload.errors == []
+    assert len(controller.quarantine.list_records()) > 0
+
+
+def _wait_until(
+    controller: GuiController, target_kind: str, timeout: float = 5.0
+) -> list[GuiEvent]:
+    collected: list[GuiEvent] = []
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        batch = controller.drain_events()
+        collected.extend(batch)
+        if any(e.kind == target_kind for e in batch):
+            break
+        time.sleep(0.02)
+    return collected

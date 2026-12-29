@@ -1,0 +1,163 @@
+"""End-to-end CLI round-trip tests across all 4 classical ciphers and both modes."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from odyssey.cli.av_cli import main as av_main
+from odyssey.cli.sim_cli import main as sim_main
+
+
+@pytest.mark.parametrize(
+    "cipher", ["rot13", "caesar", "atbash", "baconian", "substitution", "vigenere"]
+)
+@pytest.mark.parametrize("mode", ["non-destructive", "reversible-replace"])
+def test_full_cli_e2e_lifecycle(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    cipher: str,
+    mode: str,
+) -> None:
+    sandbox = tmp_path / f"box_{cipher}_{mode}"
+    quarantine = tmp_path / f"q_{cipher}_{mode}"
+
+    sim_args = [
+        "--target",
+        str(sandbox),
+        "--init-sandbox",
+        "--seed-samples",
+        "--cipher",
+        cipher,
+        "--shift",
+        "7",
+        "--key",
+        "ODYSSEY",
+        "--mode",
+        mode,
+        "--lock-seconds",
+        "0",
+        "--no-gui",
+        "--yes-sandbox-consent",
+        "--allow-non-vm",
+        "--json",
+    ]
+    assert sim_main(sim_args) == 0
+    sim_out = json.loads(capsys.readouterr().out)
+    assert sim_out["files_encrypted"] == 4
+
+    # Scan detects threats
+    assert (
+        av_main(["--quarantine-dir", str(quarantine), "scan", "--target", str(sandbox), "--json"])
+        == 0
+    )
+    scan1 = json.loads(capsys.readouterr().out)
+    assert scan1["threats_detected"] > 0
+    assert scan1["decrypted_payload"] is not None
+
+    # Recover & clean
+    assert (
+        av_main(
+            [
+                "--quarantine-dir",
+                str(quarantine),
+                "recover",
+                "--target",
+                str(sandbox),
+                "--quarantine-threats",
+                "--yes",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    rec = json.loads(capsys.readouterr().out)
+    assert rec["errors"] == []
+    assert (sandbox / "student_notes.txt").is_file()
+
+    # Re-scan confirms zero threats remain
+    assert (
+        av_main(["--quarantine-dir", str(quarantine), "scan", "--target", str(sandbox), "--json"])
+        == 0
+    )
+    scan2 = json.loads(capsys.readouterr().out)
+    assert scan2["threats_detected"] == 0
+
+    # Quarantine list + purge via CLI
+    assert av_main(["--quarantine-dir", str(quarantine), "quarantine", "list", "--json"]) == 0
+    q_items = json.loads(capsys.readouterr().out)
+    assert len(q_items) > 0
+    assert av_main(["--quarantine-dir", str(quarantine), "quarantine", "purge", "--all"]) == 0
+    capsys.readouterr()
+    assert av_main(["--quarantine-dir", str(quarantine), "quarantine", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def test_cli_report_exports_and_watch_subcommand(tmp_path: Path) -> None:
+    sandbox = tmp_path / "report_box"
+    quarantine = tmp_path / "report_q"
+    assert (
+        sim_main(
+            [
+                "--target",
+                str(sandbox),
+                "--init-sandbox",
+                "--seed-samples",
+                "--cipher",
+                "vigenere",
+                "--key",
+                "ODYSSEY",
+                "--lock-seconds",
+                "0",
+                "--no-gui",
+                "--yes-sandbox-consent",
+                "--allow-non-vm",
+            ]
+        )
+        == 0
+    )
+
+    html_path = tmp_path / "forensic.html"
+    md_path = tmp_path / "forensic.md"
+    json_path = tmp_path / "forensic.json"
+    assert (
+        av_main(
+            [
+                "--quarantine-dir",
+                str(quarantine),
+                "scan",
+                "--target",
+                str(sandbox),
+                "--report-html",
+                str(html_path),
+                "--report-md",
+                str(md_path),
+                "--report-json",
+                str(json_path),
+            ]
+        )
+        == 0
+    )
+    assert html_path.is_file() and "<svg" in html_path.read_text(encoding="utf-8")
+    assert md_path.is_file() and "## Summary Metrics" in md_path.read_text(encoding="utf-8")
+    assert json_path.is_file()
+
+    assert (
+        av_main(
+            [
+                "--quarantine-dir",
+                str(quarantine),
+                "watch",
+                "--target",
+                str(sandbox),
+                "--interval",
+                "0.25",
+                "--duration",
+                "0.3",
+                "--json",
+            ]
+        )
+        == 0
+    )

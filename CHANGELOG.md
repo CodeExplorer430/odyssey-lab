@@ -1,0 +1,73 @@
+# Changelog
+
+All notable changes to **Odyssey Security Lab (`odyssey-lab`)** are documented here.
+
+## [4.1.0] - 2026-12-30
+
+### Added
+- **Collapsible Scale-Responsive Sidebar (`Ctrl+B`)**: Collapses smoothly into a `68px` icon-only rail with tooltips and group dividers, persisted via `sidebar_collapsed` in `settings.json`, with expanded width scaling dynamically with UI text scale (`90%–140%`).
+- **`Ctrl+K` Command Palette**: Frameless keyboard-driven launcher for instant fuzzy navigation across all 7 views, quick actions, and all 6 themes.
+- **Custom Anti-Aliased Qt Controls**: `StyledComboBox` (vector chevron), `ModernCheckBox` (vector checkmark), animated `ToggleSwitch` pills, unified `SegmentedBar` tracks, live sidebar count/`LIVE` badges, and TopBar **Sandbox Guard Pill** (`Protected` / `Unmarked` / `Missing`).
+- **Monoalphabetic Substitution Detection & Vigenère Key-Length Estimator**: Extended `odyssey.crypto.detector` with monoalphabetic substitution heuristics (`IoC >= 0.052` + chi-squared deviation) and Friedman column-IoC Vigenère key-length estimation (`estimate_vigenere_key_length()`).
+- **Scanner → Cipher Lab Handoff & CSV Forensic Export**: One-click *Analyze in Cipher Lab* on encrypted/heuristic findings, `export_csv_report()` (`--report-csv` CLI + GUI menu), 5 MiB scanner content-size safety guard (`MAX_CONTENT_SCAN_BYTES`), and opt-in safe Qt educational popup preview in Simulator Studio.
+
+### Fixed
+- **Sidebar Brand Label Background Box**: Made chrome child container widgets transparent inside `#Sidebar`, `#TopBar`, and `#StatusBar`.
+- **Cipher Lab Stale Detection Pill**: Automatically refreshes heuristic detection badge on Encrypt, Decrypt, Swap, and external ciphertext loads.
+- **Toast & Inspector Polish**: Scoped `#ToastCard` borders so icons never draw colored rectangles, fixed multi-line stacked toast height & filename wrapping, made `clear_layout()` recursive (eliminating Inspector overlap & duplicate Refresh buttons), fixed Qt pill `border-radius: 10px`, and cleaned `QComboBox` popup borders.
+- **Live Badge & Guard Sync**: Quarantine Restore/Purge and Simulator *Initialize & Seed Sandbox* immediately update Sidebar badges and TopBar Sandbox Guard Pill.
+
+## [4.0.0] - 2026-12-29
+
+### Added
+- **Modern Native PySide6 (Qt 6) Desktop UI (`odyssey.qt_gui`)**: Optional `[gui]` extra (`PySide6-Essentials>=6.7.0`) delivering native HiDPI/Wayland/macOS/Windows rendering with automatic fallback to Tkinter (`--backend tk`) or interactive CLI.
+- **Rich Finding & Quarantine Card Lists**: Replaced legacy Treeview/listbox tables with searchable, filter-chip-driven `FindingCardList` (`All`, `High`, `Encrypted`, `Infected`, `Artifacts`) featuring severity pills, metadata badges, and inline SHA-256 copy, plus `QuarantineCardList` with inline Restore and Purge actions.
+- **Visual Summary Cards (`VisualSummaryPanel`)**: Replaced monospace ASCII summary dumps with native Qt key-value cards, counter badge grids, searchable `QTreeWidget`, and syntax-highlighted `Raw JSON`.
+- **Anti-Aliased `QPainter` Frequency Chart & Vector Stroke Icons**: Hoverable A–Z bar tooltips vs. English baseline markers in Cipher Lab, plus crisp `1.75px` vector stroke iconography (`odyssey.qt_gui.icons`) across all 7 views.
+- **Smooth Qt 6 Micro-Interactions**: `QtArcSpinner`, `AnimatedMetricCard`, `FadeStackedWidget`, and stacked `QtToastOverlay` notifications honoring Reduce Motion.
+- **Backend Selection Flag**: Added `--backend {auto,qt,tk}` to `odyssey-lab` and `odyssey-av gui`.
+
+## [3.2.0] - 2026-12-29
+
+### Added
+- **Left Sidebar Navigation Dashboard**: Replaced top tabs with a grouped vertical sidebar (`Defense` / `Lab Tools` / `System`), context-aware Sandbox Quick-Selector with recent directories, and dedicated **Settings** view.
+- **6 Curated WCAG AA+ Themes**: Added *Spartan Forge*, *Midnight Cypress*, and *Attic Daylight* alongside *Aegean Obsidian*, *Marble Parchment*, and *High Contrast*, selectable via interactive swatch cards in Settings.
+- **Human-Readable JSON & Log Viewers**: Added `ReadableDataViewer` (`Readable Summary | Structured Tree | Raw JSON`) and `ReadableLogViewer` (color-coded level filters, keyword search, export).
+- **Persistent User Preferences (`odyssey.config`)**: Saves preferred & recent sandbox directories, theme, font scale, Reduce Motion, default cipher/mode, report view mode, and toast notifications in OS-native config paths.
+- **Improved Progress & Notifications**: Determinate `0–100%` progress bar, smooth `ArcSpinner`, and non-blocking in-window `ToastManager` notifications.
+- **Expanded File Format Support**: Built-in zero-dependency OpenDocument (`.odt`, `.ods`, `.odp`), `.rtf`, `.yaml`/`.yml`, `.xml`, `.toml`, `.ini`, `.sql`, `.tsv`, and 15+ source-code extensions.
+
+### Fixed
+- **Wayland/XWayland Ghost Dropdown Overlay**: Replaced `ttk.Combobox` with focus-guarded `SafeDropdown` (`tk.Menubutton` + `PopupRegistry` auto-dismiss on `<FocusOut>`/`<Unmap>`/`<Configure>`/`<Escape>`) and inline `SegmentedControl`.
+- **Unstyled White Tk Scrollbars & Dark Checkbox Hover**: Replaced `ScrolledText` with `ThemedText` + styled `TScrollbar` and mapped dark `TCheckbutton` active backgrounds.
+- **Author Attribution**: Updated contributor name to **Miguel Harvey N. Velasco**.
+
+## [3.1.0] - 2026-12-29
+
+### Added
+- **Odyssey Branding & Multi-OS Icons**: Custom Trojan Horse inside Greek Hoplite Shield emblem (`odyssey_logo.svg`, `odyssey_logo.png`, `odyssey_icon_64.png`, `odyssey_icon_256.png`, `odyssey.ico`) bundled under `src/odyssey/assets/`.
+- **Unified Desktop Workbench (`odyssey-lab` & `python -m odyssey`)**:
+  - Six modern tabs: Antivirus Scanner & Results, Simulator Studio, Cipher Lab & Cryptanalysis Playground (live A–Z frequency chart + Index of Coincidence), Quarantine Management, Environment & Snapshot Inspector, and About Odyssey.
+  - Three WCAG AA+ themes (`Aegean Obsidian` dark, `Marble Parchment` light, `High Contrast`).
+  - Smooth `root.after` UX animations (KPI counter roll-ups, Canvas frequency-bar easing, scanning pulse) with a **Reduce Motion** accessibility toggle.
+  - Accessibility shortcuts (`Ctrl+1..6`, `Ctrl+S`, `Ctrl+R`, `Ctrl+T`, `Ctrl+=/-`/`0`, `F1`), dynamic font scaling (`90%–140%`), tooltips, and status announcements.
+- **Vigenère Cipher** (`odyssey.crypto.vigenere`) + **Index of Coincidence** & letter-frequency helpers (`odyssey.crypto.detector`).
+- **Real-Time Sandbox Monitor** (`odyssey-av watch` CLI + live GUI watch toggle).
+- **Rich Forensic Reports** (`odyssey.reporting`): Standalone styled HTML report (embedded SVG logo + XSS-safe escaping) and Markdown report alongside JSON.
+- **Standalone Packaging & Launchers**: PyInstaller `packaging/odyssey.spec`, Windows/macOS/Linux launchers, and `docs/PACKAGING.md`.
+- **Optional `--recursive` Sandbox Mode**: Opt-in recursive sandbox file discovery with per-level `SandboxGuard` symlink verification.
+- **Open-Source Hygiene**: Root `LICENSE` (MIT), `CHANGELOG.md`, PEP 561 `py.typed`, expanded Office/PDF tests, and README visual demo with live GUI screenshots.
+
+## [3.0.0] - 2026-12-29
+
+### Added
+- Consolidated repository under `src/odyssey/` with PEP 621 `pyproject.toml`, `.gitignore`, `.gitattributes`, and AI-Driven Software Engineering v4.0 governance (`AGENTS.md`, `constitution.md`, `specs/001-*`, `scripts/verify.py`, 3-OS CI matrix).
+- Full cross-platform support (Windows, macOS, Linux) with `SandboxGuard`, SHA-256 `SnapshotManager`, read-only cross-OS VM detector, all 4 NTC classical ciphers (Caesar/ROT13, Atbash, Baconian, Substitution), and statistical/pattern heuristic detection.
+- Deduplicated antivirus scanner, cross-device quarantine with SHA-256 verified restore/purge, order-safe remediation (with legacy v2.2 compatibility), and NTC academic documentation.
+
+### Removed
+- Monolithic legacy root `virus.py` and `antivirus.py`, abandoned `virus_project/` stubs, untracked Windows `.venv/`, tracked runtime logs, and unrelated PowerShell maintenance script.
+
+## [2.2.0] - 2025-06-23
+
+- Initial NTC PC7 finals submission (`virus.py`, `antivirus.py`) with ROT13 multi-document support on Windows 10.

@@ -1,0 +1,67 @@
+"""Tests for JSON, Markdown, and standalone XSS-safe HTML forensic report exporters."""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+from odyssey.models import ScanReport, ThreatFinding, ThreatSeverity
+from odyssey.reporting import (
+    export_csv_report,
+    export_html_report,
+    export_json_report,
+    export_markdown_report,
+)
+
+
+def test_report_exporters_escape_untrusted_filenames_and_embed_svg(tmp_path: Path) -> None:
+    evil_name = '/tmp/<script>alert("xss")</script>_ODYSSEY_ENCRYPTED.txt'
+    report = ScanReport(
+        scanned_roots=[str(tmp_path)],
+        started_at="2026-12-29T00:00:00+00:00",
+        duration_seconds=0.042,
+        files_scanned=3,
+        encrypted_files_found=1,
+        infected_files_found=0,
+        artifacts_found=1,
+        document_types_scanned={".txt": 2, ".json": 1},
+        findings=[
+            ThreatFinding(
+                finding_type="encrypted_file",
+                file_path=evil_name,
+                severity=ThreatSeverity.HIGH,
+                description="Encrypted artifact <img src=x onerror=alert(1)>",
+                file_hash="a" * 64,
+                document_type=".txt",
+            )
+        ],
+        decrypted_payload={"virus_identification": {"name": "Odyssey Security Lab"}},
+    )
+
+    json_out = export_json_report(report, tmp_path / "out" / "report.json")
+    csv_out = export_csv_report(report, tmp_path / "out" / "report.csv")
+    md_out = export_markdown_report(report, tmp_path / "out" / "report.md")
+    html_out = export_html_report(report, tmp_path / "out" / "report.html")
+
+    parsed_json = json.loads(json_out.read_text(encoding="utf-8"))
+    assert parsed_json["threats_detected"] == 1
+
+    with csv_out.open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.reader(handle))
+    assert rows[0][:3] == ["severity", "finding_type", "file_path"]
+    assert len(rows) == 2
+    assert rows[1][0] == "HIGH"
+    assert rows[1][1] == "encrypted_file"
+
+    md_text = md_out.read_text(encoding="utf-8")
+    assert "# Odyssey Security Lab" in md_text
+    assert "aaaaaaaaaaaaaaaa" in md_text
+    assert "Decrypted Simulator Payload" in md_text
+
+    html_text = html_out.read_text(encoding="utf-8")
+    assert "<svg" in html_text
+    assert "<script>alert" not in html_text
+    assert "&lt;script&gt;alert" in html_text
+    assert "<img src=x" not in html_text
+    assert "&lt;img src=x" in html_text
