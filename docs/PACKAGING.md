@@ -25,4 +25,14 @@ uv run pyinstaller packaging/odyssey.spec --clean --noconfirm
 
 Outputs are placed in `dist/odyssey-lab/` (and `dist/Odyssey Security Lab.app` on macOS), bundling the native **PySide6 (Qt 6)** desktop UI, Tkinter fallback, and all Trojan-Shield branding assets automatically from `src/odyssey/assets/`.
 
+## 3. Automated 3-OS GitHub Releases (`.github/workflows/release.yml`)
+
+Pushing any `v*` tag (or running **Actions → Release Odyssey Security Lab Binaries → Run workflow** manually) automatically builds, smoke-tests, and attaches standalone bundles for all three operating systems plus `SHA256SUMS.txt` and the Project Report PDF to the GitHub Release:
+
+| Platform | Release Asset | Verification |
+|---|---|---|
+| Linux (`x86_64`) | `odyssey-lab-linux-x86_64.tar.gz` | `sha256sum -c SHA256SUMS.txt` |
+| macOS (`arm64`) | `odyssey-lab-macos-arm64.zip` (`Odyssey Security Lab.app`) | `shasum -a 256 -c SHA256SUMS.txt` |
+| Windows (`x86_64`) | `odyssey-lab-windows-x86_64.zip` (`odyssey-lab.exe`) | `Get-FileHash odyssey-lab-windows-x86_64.zip` |
+
 > **Signing & Notarization Note**: Unsigned PyInstaller builds are suitable for local classroom VMs. Distributing signed binaries publicly requires an OS-specific code-signing certificate (Windows Authenticode / Apple Developer ID + notarization), which is outside this academic repository's scope.

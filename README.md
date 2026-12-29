@@ -171,7 +171,7 @@ Verifies zero errors and zero warnings across:
 ## Documentation & Academic Deliverables
 
 - [Architecture & Mermaid Flowcharts](docs/ARCHITECTURE.md)
-- [NTC PC7 Project Report](docs/PROJECT_REPORT.md)
+- [NTC PC7 Project Report (Markdown)](docs/PROJECT_REPORT.md) | [Printable Project Report (PDF)](docs/Odyssey-Security-Lab-Project-Report.pdf)
 - [5–10 Minute Demo Script](docs/DEMO_SCRIPT.md)
 - [API & CLI Reference](docs/API_REFERENCE.md)
 - [Cross-Platform Packaging & Launchers](docs/PACKAGING.md)

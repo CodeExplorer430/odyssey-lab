@@ -5,7 +5,8 @@
 **Title**: *Code vs. Code: Creating a Simple Virus and Developing an Antivirus*  
 **Project Name**: Odyssey Security Lab (`odyssey-lab` v4.1.0)  
 **Author / Group**: Rhence Bryan G. Tavera (with technical mentoring by Miguel Harvey N. Velasco)  
-**Reference Specification**: [NTC PC7 Assignment Specification (PDF)](reference/ntc-pc7-ias1-project-specification.pdf)
+**Reference Specification**: [NTC PC7 Assignment Specification (PDF)](reference/ntc-pc7-ias1-project-specification.pdf)  
+**Printable Academic PDF**: [Odyssey-Security-Lab-Project-Report.pdf](Odyssey-Security-Lab-Project-Report.pdf) (regenerated via `make report-pdf`)
 
 ---
 

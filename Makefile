@@ -1,4 +1,4 @@
-.PHONY: install verify format lint typecheck test clean
+.PHONY: install verify format lint typecheck test report-pdf clean
 
 PYTHON ?= uv run --no-sync python
 
@@ -19,6 +19,9 @@ typecheck:
 
 test:
 	QT_QPA_PLATFORM=offscreen uv run --no-sync pytest -W error -v
+
+report-pdf:
+	$(PYTHON) scripts/build_report_pdf.py
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage dist build *.egg-info
