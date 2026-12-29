@@ -88,8 +88,10 @@ jobs:
             throw "Expected dist/odyssey-lab/odyssey-lab.exe not found"
           }
           $env:QT_QPA_PLATFORM = "offscreen"
-          & ".\dist\odyssey-lab\odyssey-lab.exe" --help
-          if ($LASTEXITCODE -ne 0) { throw "Windows smoke test exited $LASTEXITCODE" }
+          $proc = Start-Process -FilePath ".\dist\odyssey-lab\odyssey-lab.exe" -ArgumentList "--help" -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) {
+            throw "Windows smoke test exited $($proc.ExitCode)"
+          }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Compress-Archive -Path "dist/odyssey-lab" -DestinationPath "release-assets/${{ matrix.artifact }}" -Force
 
