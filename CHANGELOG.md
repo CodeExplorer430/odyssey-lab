@@ -2,6 +2,18 @@
 
 All notable changes to **Odyssey Security Lab (`odyssey-lab`)** are documented here.
 
+## [4.1.1] - 2026-12-31
+
+### Security & Safety Hardening
+- **CSV Formula Injection Protection (CWE-1236)**: Sanitized spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`) in `export_csv_report()`.
+- **Sandbox, Snapshot, Quarantine & Remediation Confinement**: Fixed macOS `/tmp -> /private/tmp` ancestor symlink false-rejection in `SandboxGuard.assert_confined()`, expanded `_is_forbidden_sandbox_root()` to block OS system subdirectories, verified snapshot SHA-256 digests *before* copying in `SnapshotManager.restore_snapshot()`, rejected symlinks and silent overwrites in `QuarantineManager`, and hardened `AntivirusRemediator` to prune quarantine, skip symlinks, enforce `MAX_CONTENT_SCAN_BYTES`, confine manifest paths, and preserve encrypted files if recovery fails.
+- **Document & Crypto Hardening**: Embedded `Cipher-Metadata` in `write_encrypted_docx()` for non-ROT13 orphan recovery, fixed RTF `\pard` extraction corruption, enforced bounded stream reads for OpenDocument ZIP-bomb protection, ensured `openpyxl` workbooks close cleanly in `finally:`, caught `OverflowError` in `BaconianCipher.decrypt()`, and fixed Windows host false-positives in VM detection.
+
+### Accessibility, UI & Packaging Fixes
+- **High-Contrast & Light WCAG Contrast Fix**: Replaced `#FFD700` `selection_bg` in High Contrast with `#1F2937` (10.5:1–14.7:1 AAA across all foreground tokens) and darkened Marble Parchment `accent` to `#735004` (5.2:1+ on `selection_bg`). Added `StrongFocus` + `Enter`/`Space` keyboard selection to `FindingCard` and `_ThemeSwatchCard` plus checked focus rings on `ModernCheckBox` and `ToggleSwitch`.
+- **Headless CLI & Standalone Bundles**: Removed top-level `tkinter` imports from `odyssey-av`, `odyssey-lab`, and `qt_gui/stylesheet.py`; added `docx`, `pypdf`, `openpyxl`, `pptx` to PyInstaller `hiddenimports`; updated all 4 cross-OS launchers to prefer `.venv` or pass `uv run --no-sync`; pinned `ref:` on `workflow_dispatch` in `release.yml`.
+- **Qt 6 & Tkinter Lifecycle + Parity**: Guarded `QtLabWorker` shutdown & progress reset on error, preserved Scanner badge/spinner when watch stops, cleared stale findings after recovery, switched `ModernLogView` to incremental append + auto-scroll, cleaned animation/dialog QObject leaks (`DeleteWhenStopped` / `WA_DeleteOnClose`), added `--version` to all 3 CLIs, merged duplicate `infected_copy`/`infected_file` findings, added same-stem simulator disambiguation & `os.replace` temp locks, and backfilled CSV export & auto-detect into the Tkinter fallback.
+
 ## [4.1.0] - 2026-12-30
 
 ### Added

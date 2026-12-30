@@ -106,14 +106,17 @@ def estimate_vigenere_key_length(text: str, max_length: int = 12) -> tuple[int, 
     if len(letters) < 24:
         return 0, 0.0
     upper_k = min(max_length, max(2, len(letters) // 6))
-    best_k = 0
-    best_ioc = 0.0
+    scores: list[tuple[int, float]] = []
     for k in range(2, upper_k + 1):
         cosets = ["".join(letters[i::k]) for i in range(k)]
         mean_ioc = sum(compute_index_of_coincidence(c) for c in cosets) / k
-        if mean_ioc > best_ioc:
-            best_ioc = mean_ioc
-            best_k = k
+        scores.append((k, mean_ioc))
+    best_k, best_ioc = max(scores, key=lambda item: item[1])
+    # Prefer the smallest divisor whose column IoC is close to the peak (avoids 2k/3k multiples)
+    for k, mean_ioc in scores:
+        if k < best_k and best_k % k == 0 and (best_ioc - mean_ioc) <= 0.004:
+            best_k, best_ioc = k, mean_ioc
+            break
     return best_k, round(best_ioc, 4)
 
 
@@ -157,18 +160,22 @@ def _detect_baconian(text: str) -> CipherDetectionResult | None:
     return None
 
 
+_HEURISTIC_SAMPLE_CHARS = 16384
+
+
 def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
     """Heuristically identify Baconian, Atbash, ROT13, Caesar, or polyalphabetic text."""
-    baconian = _detect_baconian(text)
+    sample = text[:_HEURISTIC_SAMPLE_CHARS]
+    baconian = _detect_baconian(sample)
     if baconian is not None:
         return baconian
 
-    alpha_count = sum(1 for ch in text if "A" <= ch.upper() <= "Z")
+    alpha_count = sum(1 for ch in sample if "A" <= ch.upper() <= "Z")
     if alpha_count < min_letters:
         return CipherDetectionResult(detected=False)
 
-    baseline_chi = _chi_squared_english(text)
-    baseline_words = _common_word_hits(text)
+    baseline_chi = _chi_squared_english(sample)
+    baseline_words = _common_word_hits(sample)
 
     best_name: str | None = None
     best_params: dict[str, object] = {}
@@ -176,7 +183,7 @@ def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
     best_words = baseline_words
     best_preview = ""
 
-    atbash_decoded = AtbashCipher().decrypt(text)
+    atbash_decoded = AtbashCipher().decrypt(sample)
     atbash_chi = _chi_squared_english(atbash_decoded)
     atbash_words = _common_word_hits(atbash_decoded)
     if atbash_chi < best_chi:
@@ -187,7 +194,7 @@ def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
         best_preview = atbash_decoded[:120]
 
     for shift in range(1, 26):
-        candidate = CaesarCipher(shift=shift).decrypt(text)
+        candidate = CaesarCipher(shift=shift).decrypt(sample)
         cand_chi = _chi_squared_english(candidate)
         cand_words = _common_word_hits(candidate)
         if cand_chi < best_chi:
@@ -215,7 +222,7 @@ def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
                 sample_preview=best_preview,
             )
 
-    ioc = compute_index_of_coincidence(text)
+    ioc = compute_index_of_coincidence(sample)
 
     # Check monoalphabetic substitution: English-like IoC, high chi-squared, non-English words
     if alpha_count >= 50 and ioc >= 0.052 and baseline_chi > 90.0 and baseline_words <= 1:
@@ -232,7 +239,7 @@ def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
 
     # Check polyalphabetic (Vigenere-like) flattened frequency signature via IoC
     if alpha_count >= 60 and baseline_words <= 1 and 0.032 <= ioc <= 0.055 and baseline_chi > 70.0:
-        est_k, col_ioc = estimate_vigenere_key_length(text)
+        est_k, col_ioc = estimate_vigenere_key_length(sample)
         params: dict[str, object] = {"index_of_coincidence": round(ioc, 4)}
         if est_k >= 2:
             params["estimated_key_length"] = est_k

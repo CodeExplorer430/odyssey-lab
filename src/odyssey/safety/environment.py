@@ -17,7 +17,7 @@ _HYPERVISOR_TOKENS: tuple[str, ...] = (
     "kvm",
     "xen",
     "hyper-v",
-    "microsoft corporation",
+    "virtual machine",
     "parallels",
     "bochs",
     "innotek",
@@ -102,12 +102,12 @@ def _detect_windows() -> tuple[list[str], str]:
         indicators.append("windows-sandbox:WDAGUtilityAccount")
 
     for guest_path in (
-        Path("C:\\Program Files\\VMware"),
-        Path("C:\\Program Files\\Oracle\\VirtualBox"),
-        Path("C:\\Program Files\\Parallels"),
+        Path("C:\\Program Files\\VMware\\VMware Tools"),
+        Path("C:\\Program Files\\Oracle\\VirtualBox Guest Additions"),
+        Path("C:\\Program Files\\Parallels\\Parallels Tools"),
     ):
         if guest_path.exists():
-            indicators.append(f"path:{guest_path}")
+            indicators.append(f"guest-tools:{guest_path}")
 
     plat = platform.platform().lower()
     for token in _HYPERVISOR_TOKENS:

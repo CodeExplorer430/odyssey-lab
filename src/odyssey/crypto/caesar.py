@@ -6,6 +6,9 @@ from typing import Any
 
 from odyssey.crypto.base import Cipher
 
+_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_LOWER = "abcdefghijklmnopqrstuvwxyz"
+
 
 class CaesarCipher(Cipher):
     """Classical monoalphabetic shift cipher preserving case and non-letters."""
@@ -17,6 +20,10 @@ class CaesarCipher(Cipher):
         if normalized == 0:
             raise ValueError("Caesar shift must not be a multiple of 26 (no-op).")
         self._shift = normalized
+        enc_upper = _UPPER[normalized:] + _UPPER[:normalized]
+        enc_lower = _LOWER[normalized:] + _LOWER[:normalized]
+        self._enc_table = str.maketrans(_UPPER + _LOWER, enc_upper + enc_lower)
+        self._dec_table = str.maketrans(enc_upper + enc_lower, _UPPER + _LOWER)
 
     @property
     def shift(self) -> int:
@@ -27,22 +34,11 @@ class CaesarCipher(Cipher):
     def name(self) -> str:
         return "rot13" if self._shift == 13 else "caesar"
 
-    def _transform(self, text: str, delta: int) -> str:
-        out: list[str] = []
-        for ch in text:
-            if "A" <= ch <= "Z":
-                out.append(chr(((ord(ch) - ord("A") + delta) % 26) + ord("A")))
-            elif "a" <= ch <= "z":
-                out.append(chr(((ord(ch) - ord("a") + delta) % 26) + ord("a")))
-            else:
-                out.append(ch)
-        return "".join(out)
-
     def encrypt(self, plaintext: str) -> str:
-        return self._transform(plaintext, self._shift)
+        return plaintext.translate(self._enc_table)
 
     def decrypt(self, ciphertext: str) -> str:
-        return self._transform(ciphertext, -self._shift)
+        return ciphertext.translate(self._dec_table)
 
     def metadata(self) -> dict[str, Any]:
         return {

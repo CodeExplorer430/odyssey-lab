@@ -51,7 +51,12 @@ def create_cipher_from_metadata(meta: Mapping[str, Any]) -> Cipher:
     """Reconstruct a cipher instance from saved manifest/payload metadata."""
     raw_algo = str(meta.get("algorithm") or meta.get("encryption_algorithm") or "rot13")
     raw_shift = meta.get("shift", 13)
-    shift = int(raw_shift) if isinstance(raw_shift, (int, str)) else 13
+    if isinstance(raw_shift, bool):
+        shift = 13
+    elif isinstance(raw_shift, (int, str)):
+        shift = int(raw_shift)
+    else:
+        shift = 13
     raw_key = meta.get("key")
     key = str(raw_key) if raw_key is not None else None
     return create_cipher(raw_algo, shift=shift, key=key)

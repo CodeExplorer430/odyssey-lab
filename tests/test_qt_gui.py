@@ -358,3 +358,52 @@ def test_modern_controls_command_palette_and_sandbox_status(
         assert "ROT13" in win.cipher_view.detect_text
     finally:
         win.close()
+
+
+def test_qt_worker_threaded_scan_error_reset_and_shutdown(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    import time
+
+    from odyssey.qt_gui.worker import QtLabWorker
+
+    sandbox = tmp_path / "worker_box"
+    SandboxGuard.initialize(sandbox)
+    worker = QtLabWorker(tmp_path / "worker_vault")
+
+    done_reports: list[object] = []
+    progress_events: list[int] = []
+    errors: list[str] = []
+    worker.scan_completed.connect(done_reports.append)
+    worker.progress_changed.connect(lambda pct, _m: progress_events.append(pct))
+    worker.error_occurred.connect(errors.append)
+
+    assert worker.start_scan([sandbox]) is True
+    deadline = time.monotonic() + 5.0
+    while not done_reports and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.02)
+    assert len(done_reports) == 1
+    assert 100 in progress_events
+
+    # Error path must emit progress=0 reset so progress bar never sticks
+    bad_cfg = SimulationConfig(
+        target_dir=tmp_path / "unmarked_fail",
+        cipher_name="rot13",
+        mode=SimulationMode.NON_DESTRUCTIVE,
+        lock_duration_seconds=0.0,
+    )
+    progress_events.clear()
+    assert worker.start_simulation(bad_cfg, init_sandbox=False) is True
+    deadline = time.monotonic() + 5.0
+    while not errors and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.02)
+    assert len(errors) == 1
+    assert 0 in progress_events
+
+    # Shutdown cleanly stops watch and suppresses late emits
+    assert worker.start_watch(sandbox, poll_interval=0.25) is True
+    assert worker.is_watching is True
+    worker.shutdown()
+    assert worker.is_watching is False

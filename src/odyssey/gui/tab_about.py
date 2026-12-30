@@ -22,7 +22,7 @@ Information Assurance: understanding threat mechanics to build resilient defense
 
 Credits & Attribution
   Student / Project Owner : Rhence Bryan G. Tavera (BSIT, National Teachers College)
-  Engineering Contributor : Miguel Harvey N. Velasco
+  Course                  : {COURSE_NAME}
   License                 : MIT License (Academic & Authorized Lab Use Only)
 
 Safety Guarantees

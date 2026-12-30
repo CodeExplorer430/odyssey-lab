@@ -54,6 +54,25 @@ def test_report_exporters_escape_untrusted_filenames_and_embed_svg(tmp_path: Pat
     assert rows[1][0] == "HIGH"
     assert rows[1][1] == "encrypted_file"
 
+    # CSV formula injection (CWE-1236) neutralization
+    formula_report = ScanReport(
+        scanned_roots=[str(tmp_path)],
+        started_at="2026-12-31T00:00:00+00:00",
+        findings=[
+            ThreatFinding(
+                finding_type="encrypted_file",
+                file_path="=CMD|' /C calc'!A0_ODYSSEY_ENCRYPTED.txt",
+                severity=ThreatSeverity.HIGH,
+                description="+SUM(1,1) @evil -1",
+            )
+        ],
+    )
+    formula_csv = export_csv_report(formula_report, tmp_path / "out" / "formula.csv")
+    with formula_csv.open("r", encoding="utf-8", newline="") as handle:
+        f_rows = list(csv.reader(handle))
+    assert f_rows[1][2].startswith("'=")
+    assert f_rows[1][6].startswith("'+")
+
     md_text = md_out.read_text(encoding="utf-8")
     assert "# Odyssey Security Lab" in md_text
     assert "aaaaaaaaaaaaaaaa" in md_text

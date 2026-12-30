@@ -12,7 +12,7 @@ Ready-to-use launcher scripts live in `packaging/launchers/`:
 | Windows (PowerShell) | `packaging/launchers/launch_odyssey.ps1` | `.\packaging\launchers\launch_odyssey.ps1` |
 | macOS | `packaging/launchers/launch_odyssey.command` | `chmod +x` then double-click in Finder |
 | Linux | `packaging/launchers/launch_odyssey.sh` | `./packaging/launchers/launch_odyssey.sh` |
-| Linux Desktop Entry | `packaging/launchers/odyssey-lab.desktop` | Copy into `~/.local/share/applications/` after installing `odyssey-lab` on `PATH` |
+| Linux Desktop Entry | `packaging/launchers/odyssey-lab.desktop` | Copy into `~/.local/share/applications/` and copy `src/odyssey/assets/odyssey_icon_256.png` to `~/.local/share/icons/hicolor/256x256/apps/odyssey-lab.png` |
 
 ## 2. Building a Standalone PyInstaller Bundle
 
@@ -20,14 +20,14 @@ PyInstaller builds native executables for the **current host OS** (run on Window
 
 ```bash
 uv pip install -e ".[documents,gui,packaging]"
-uv run pyinstaller packaging/odyssey.spec --clean --noconfirm
+uv run --no-sync pyinstaller packaging/odyssey.spec --clean --noconfirm
 ```
 
-Outputs are placed in `dist/odyssey-lab/` (and `dist/Odyssey Security Lab.app` on macOS), bundling the native **PySide6 (Qt 6)** desktop UI, Tkinter fallback, and all Trojan-Shield branding assets automatically from `src/odyssey/assets/`.
+Outputs are placed in `dist/odyssey-lab/` (and `dist/Odyssey Security Lab.app` on macOS), bundling the native **PySide6 (Qt 6)** desktop UI, Tkinter fallback, Office/PDF parsers (`docx`, `pypdf`, `openpyxl`, `pptx`), and all Trojan-Shield branding assets automatically from `src/odyssey/assets/`.
 
 ## 3. Automated 3-OS GitHub Releases (`.github/workflows/release.yml`)
 
-Pushing any `v*` tag (or running **Actions → Release Odyssey Security Lab Binaries → Run workflow** manually) automatically builds, smoke-tests, and attaches standalone bundles for all three operating systems plus `SHA256SUMS.txt` and the Project Report PDF to the GitHub Release:
+Pushing any `v*` tag (or running **Actions → Release Odyssey Security Lab Binaries → Run workflow** manually) automatically builds, smoke-tests, and attaches standalone bundles for all three operating systems plus `SHA256SUMS.txt`, the **Project Report PDF**, and the **10-Slide Oral Defense Deck PDF** to the GitHub Release:
 
 | Platform | Release Asset | Verification |
 |---|---|---|

@@ -28,6 +28,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {APP_VERSION}",
+    )
+    parser.add_argument(
         "--target",
         type=Path,
         default=Path(DEFAULT_SANDBOX_DIR),

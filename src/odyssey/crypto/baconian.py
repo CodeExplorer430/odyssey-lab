@@ -57,7 +57,7 @@ class BaconianCipher(Cipher):
             elif token.startswith(_LITERAL_PREFIX) and len(token) > 1:
                 try:
                     out.append(chr(int(token[1:], 16)))
-                except ValueError:
+                except (ValueError, OverflowError):
                     out.append(token)
             elif len(token) == 5 and token.upper() in _DECODE_MAP:
                 decoded = _DECODE_MAP[token.upper()]

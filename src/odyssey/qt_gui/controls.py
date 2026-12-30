@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import (
+    QAbstractAnimation,
+    QEasingCurve,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QVariantAnimation,
+    Signal,
+)
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -95,7 +104,8 @@ class ModernCheckBox(QCheckBox):
         rect = QRectF(1.0, y, box_size, box_size)
 
         if checked:
-            p.setPen(QPen(QColor(pal.accent), 1.5))
+            border_c = pal.text if self.hasFocus() else pal.accent
+            p.setPen(QPen(QColor(border_c), 1.8 if self.hasFocus() else 1.5))
             p.setBrush(QColor(pal.accent))
             p.drawRoundedRect(rect, 5.0, 5.0)
             pen = QPen(QColor(pal.accent_fg), 2.1)
@@ -164,7 +174,7 @@ class ToggleSwitch(QCheckBox):
         anim.setEndValue(target)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.valueChanged.connect(self._set_offset)
-        anim.start()
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
         self._anim = anim
 
     def _set_offset(self, val: object) -> None:
@@ -189,7 +199,8 @@ class ToggleSwitch(QCheckBox):
         track = QRectF(1.0, y, tw, th)
 
         if self.isChecked():
-            p.setPen(QPen(QColor(pal.accent), 1.4))
+            border_c = pal.text if self.hasFocus() else pal.accent
+            p.setPen(QPen(QColor(border_c), 1.8 if self.hasFocus() else 1.4))
             p.setBrush(QColor(pal.accent))
             thumb_color = pal.accent_fg
         else:

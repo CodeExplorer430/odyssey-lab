@@ -7,6 +7,7 @@ import os
 import sys
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from odyssey.constants import (
     INFECTED_SUFFIX,
     INFECTION_MANIFEST_FILE,
     LOCKED_PREFIX,
+    MAX_CONTENT_SCAN_BYTES,
     RECOVERED_SUFFIX,
     SANDBOX_MARKER_FILE,
     SIMULATOR_LOG_FILE,
@@ -64,10 +66,8 @@ class OdysseySimulator:
             key=config.cipher_key,
         )
         self._processor = DocumentProcessor(signature=VIRUS_SIGNATURE)
-        self._logger = logger or EventLogger(
-            "odyssey.simulator",
-            log_file=config.target_dir / SIMULATOR_LOG_FILE,
-        )
+        self._custom_logger = logger is not None
+        self._logger = logger or EventLogger("odyssey.simulator")
 
     @property
     def cipher(self) -> Cipher:
@@ -123,11 +123,36 @@ class OdysseySimulator:
         targets: list[Path],
         report: SimulationReport,
     ) -> list[Path]:
+        manifest_path = guard.assert_confined(guard.root / ENCRYPTION_MANIFEST_FILE)
         manifest: dict[str, Any] = {}
-        created_encrypted: list[Path] = []
+        if manifest_path.is_file():
+            try:
+                existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(existing, dict):
+                    manifest = {k: v for k, v in existing.items() if (guard.root / k).is_file()}
+            except (OSError, ValueError):
+                manifest = {}
 
+        # Detect same-stem collisions within the same directory (e.g. notes.txt & notes.md)
+        stem_counts: dict[tuple[Path, str], int] = {}
+        for fp in targets:
+            key = (fp.parent, fp.stem)
+            stem_counts[key] = stem_counts.get(key, 0) + 1
+
+        created_encrypted: list[Path] = []
         for file_path in targets:
             ext = file_path.suffix.lower()
+            try:
+                original_size = file_path.stat().st_size
+            except OSError as exc:
+                report.warnings.append(f"Skipped {file_path.name}: {exc}")
+                continue
+            if original_size > MAX_CONTENT_SCAN_BYTES:
+                msg = f"Skipped {file_path.name}: exceeds {MAX_CONTENT_SCAN_BYTES} B safety cap"
+                report.warnings.append(msg)
+                self._logger.log(msg, "WARNING")
+                continue
+
             text, error = self._processor.extract_text(file_path)
             if error or text is None:
                 msg = f"Skipped {file_path.name}: {error or 'empty text'}"
@@ -135,24 +160,28 @@ class OdysseySimulator:
                 self._logger.log(msg, "WARNING")
                 continue
 
-            original_size = file_path.stat().st_size
             original_hash = calculate_sha256(file_path)
             encrypted_text = self._cipher.encrypt(text)
+            has_stem_collision = stem_counts.get((file_path.parent, file_path.stem), 0) > 1
+            base_stem = (
+                f"{file_path.stem}_{ext.lstrip('.')}" if has_stem_collision else file_path.stem
+            )
 
             if ext == ".docx" and self._processor.capabilities.docx:
-                out_name = f"{file_path.stem}{ENCRYPTED_SUFFIX}.docx"
+                out_name = f"{base_stem}{ENCRYPTED_SUFFIX}.docx"
                 out_path = guard.assert_confined(file_path.parent / out_name)
                 ok, err = self._processor.write_encrypted_docx(
                     original_name=file_path.name,
                     encrypted_text=encrypted_text,
                     algorithm=self._cipher.name,
                     output_path=out_path,
+                    cipher_metadata=self._cipher.metadata(),
                 )
                 if not ok:
                     report.warnings.append(f"Failed writing {out_name}: {err}")
                     continue
             else:
-                out_name = f"{file_path.stem}{ENCRYPTED_SUFFIX}.txt"
+                out_name = f"{base_stem}{ENCRYPTED_SUFFIX}.txt"
                 out_path = guard.assert_confined(file_path.parent / out_name)
                 formatted = format_encrypted_text_file(
                     original_name=file_path.name,
@@ -214,6 +243,11 @@ class OdysseySimulator:
             ext = file_path.suffix.lower()
             if ext not in TEXT_EXTENSIONS or not file_path.exists():
                 continue
+            try:
+                if file_path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
+                    continue
+            except OSError:
+                continue
             original_text = file_path.read_text(encoding="utf-8", errors="replace")
             infected_name = f"{file_path.stem}{INFECTED_SUFFIX}{ext}"
             infected_path = guard.assert_confined(file_path.parent / infected_name)
@@ -254,7 +288,7 @@ class OdysseySimulator:
                 locked_path = guard.assert_confined(
                     enc_path.parent / f"{LOCKED_PREFIX}{enc_path.name}"
                 )
-                enc_path.rename(locked_path)
+                os.replace(enc_path, locked_path)
                 locked_pairs.append((locked_path, enc_path))
                 self._logger.log(f"Temporarily locked: {enc_path.name}", "INFO")
 
@@ -263,7 +297,7 @@ class OdysseySimulator:
         finally:
             for locked_path, orig_path in locked_pairs:
                 if locked_path.exists():
-                    locked_path.rename(orig_path)
+                    os.replace(locked_path, orig_path)
                     report.files_locked_and_restored += 1
                     self._logger.log(f"Unlocked: {orig_path.name}", "INFO")
 
@@ -313,7 +347,13 @@ class OdysseySimulator:
 
     def run(self, guard: SandboxGuard) -> SimulationReport:
         """Execute all bounded simulation phases inside the verified sandbox."""
-        run_id = f"run_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        if not self._custom_logger:
+            self._logger = EventLogger(
+                "odyssey.simulator",
+                log_file=guard.assert_confined(guard.root / SIMULATOR_LOG_FILE),
+            )
+        utc_stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        run_id = f"run_{utc_stamp}_{uuid.uuid4().hex[:6]}"
         started_at = utc_now_iso()
         start_mono = time.monotonic()
 

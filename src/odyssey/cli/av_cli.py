@@ -19,7 +19,7 @@ from odyssey.constants import (
     DEFAULT_SANDBOX_DIR,
 )
 from odyssey.documents.processor import get_document_capabilities
-from odyssey.gui.theme import THEME_ORDER
+from odyssey.gui.palettes import THEME_ORDER
 from odyssey.logging_utils import safe_console_text
 from odyssey.models import ScanReport
 from odyssey.reporting import (
@@ -37,15 +37,23 @@ def build_parser() -> argparse.ArgumentParser:
         description=f"{APP_NAME} v{APP_VERSION} — Cross-platform Antivirus & Forensic Recovery.",
     )
     parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {APP_VERSION}",
+    )
+    parser.add_argument(
         "--quarantine-dir",
         type=Path,
-        default=Path(DEFAULT_QUARANTINE_DIR),
+        default=None,
         help=f"Quarantine directory (default: {DEFAULT_QUARANTINE_DIR}).",
     )
     sub = parser.add_subparsers(dest="command")
 
     # scan
     p_scan = sub.add_parser("scan", help="Scan one or more directories for Odyssey threats.")
+    p_scan.add_argument(
+        "--quarantine-dir", type=Path, default=argparse.SUPPRESS, help="Override quarantine."
+    )
     p_scan.add_argument(
         "--target",
         type=Path,
@@ -60,6 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     # watch
     p_watch = sub.add_parser("watch", help="Monitor a sandbox directory in real time.")
+    p_watch.add_argument(
+        "--quarantine-dir", type=Path, default=argparse.SUPPRESS, help="Override quarantine."
+    )
     p_watch.add_argument(
         "--target",
         type=Path,
@@ -82,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     # recover
     p_rec = sub.add_parser("recover", help="Decrypt, disinfect, restore snapshots, and clean.")
+    p_rec.add_argument(
+        "--quarantine-dir", type=Path, default=argparse.SUPPRESS, help="Override quarantine."
+    )
     p_rec.add_argument(
         "--target",
         type=Path,
@@ -115,6 +129,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_qrest = q_sub.add_parser("restore", help="Restore a quarantined item by ID.")
     p_qrest.add_argument("quarantine_id", type=str)
     p_qrest.add_argument("--destination", type=Path, default=None)
+    p_qrest.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow overwriting an existing file at the restore destination.",
+    )
 
     p_qpurge = q_sub.add_parser("purge", help="Delete one quarantined item or --all.")
     p_qpurge.add_argument("quarantine_id", nargs="?", default=None)
@@ -123,6 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     # gui
     p_gui = sub.add_parser("gui", help="Launch the Odyssey Security Lab desktop UI.")
     p_gui.add_argument("--target", type=Path, default=None)
+    p_gui.add_argument("--quarantine-dir", type=Path, default=argparse.SUPPRESS)
     p_gui.add_argument("--theme", choices=THEME_ORDER, default=None)
     p_gui.add_argument("--reduce-motion", action="store_true", default=None)
     p_gui.add_argument(
@@ -163,13 +183,16 @@ def _print_scan_summary(report: ScanReport) -> None:
 
 
 def _run_interactive(quarantine_dir: Path) -> int:
+    if sys.stdin is None:
+        print("[ERROR] Interactive CLI requires a terminal stdin.", file=sys.stderr)
+        return 1
     caps = get_document_capabilities()
     scanner = AntivirusScanner(quarantine_dir=quarantine_dir)
     quarantine = QuarantineManager(quarantine_dir=quarantine_dir)
     remediator = AntivirusRemediator(quarantine=quarantine)
     target = Path(DEFAULT_SANDBOX_DIR)
 
-    print(f"{APP_NAME} v{APP_VERSION} — Interactive Antivirus CLI")
+    print(safe_console_text(f"{APP_NAME} v{APP_VERSION} — Interactive Antivirus CLI"))
     print(
         f"Document support: DOCX={caps.docx} PDF={caps.pdf} "
         f"XLSX={caps.xlsx} PPTX={caps.pptx} TXT=True"
@@ -195,8 +218,12 @@ def _run_interactive(quarantine_dir: Path) -> int:
             if new_path:
                 target = Path(new_path)
         elif choice == "3":
-            rep = remediator.recover(target)
-            print(json.dumps(rep.to_dict(), indent=2))
+            confirm = input(f"Recover & quarantine threats in '{target}'? [y/N]: ").strip().lower()
+            if confirm in {"y", "yes"}:
+                rep = remediator.recover(target, quarantine_threats=True)
+                print(json.dumps(rep.to_dict(), indent=2))
+            else:
+                print("Cancelled.")
         elif choice == "4":
             records = quarantine.list_records()
             if not records:
@@ -221,7 +248,7 @@ def _launch_gui(
 ) -> int:
     if backend in {"auto", "qt"}:
         try:
-            from odyssey.qt_gui.window import launch_qt_workbench
+            from odyssey.qt_gui import launch_qt_workbench
 
             return launch_qt_workbench(
                 initial_target=target,
@@ -250,6 +277,9 @@ def _launch_gui(
 
 
 def _handle_watch(args: argparse.Namespace, quarantine_dir: Path) -> int:
+    if not args.target.is_dir():
+        print(f"[ERROR] Watch directory does not exist: {args.target}", file=sys.stderr)
+        return 2
     watcher = SandboxWatcher(
         args.target,
         quarantine_dir=quarantine_dir,
@@ -268,8 +298,10 @@ def _handle_watch(args: argparse.Namespace, quarantine_dir: Path) -> int:
         else:
             tag = "ALERT" if event.threats_found > 0 else "INFO"
             print(
-                f"[{event.timestamp}] [{tag}] {event.event_type.upper()} "
-                f"{event.file_path} — {event.summary}",
+                safe_console_text(
+                    f"[{event.timestamp}] [{tag}] {event.event_type.upper()} "
+                    f"{event.file_path} — {event.summary}"
+                ),
                 flush=True,
             )
 
@@ -284,7 +316,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Execute `odyssey-av` CLI."""
     parser = build_parser()
     args = parser.parse_args(argv)
-    quarantine_dir: Path = args.quarantine_dir
+    explicit_qdir: Path | None = args.quarantine_dir
+    quarantine_dir: Path = explicit_qdir or Path(DEFAULT_QUARANTINE_DIR)
 
     if args.command is None:
         return _run_interactive(quarantine_dir)
@@ -292,7 +325,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "gui":
         return _launch_gui(
             args.target,
-            quarantine_dir if args.quarantine_dir != Path(DEFAULT_QUARANTINE_DIR) else None,
+            explicit_qdir,
             theme=args.theme,
             reduce_motion=args.reduce_motion,
             backend=args.backend,
@@ -303,6 +336,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "scan":
         targets = args.target if args.target else [Path(DEFAULT_SANDBOX_DIR)]
+        missing = [t for t in targets if not t.is_dir()]
+        if missing:
+            for m in missing:
+                print(f"[ERROR] Scan target directory does not exist: {m}", file=sys.stderr)
+            return 2
         scanner = AntivirusScanner(quarantine_dir=quarantine_dir)
         report = scanner.scan(targets)
         if args.report_json is not None:
@@ -339,7 +377,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.output_json:
             print(json.dumps(rec_report.to_dict(), indent=2))
         else:
-            print(f"{APP_NAME} — Recovery Complete ({rec_report.duration_seconds:.2f}s)")
+            print(
+                safe_console_text(
+                    f"{APP_NAME} — Recovery Complete ({rec_report.duration_seconds:.2f}s)"
+                )
+            )
             print(f"  Snapshot restored : {rec_report.snapshot_files_restored}")
             print(f"  Files decrypted   : {rec_report.files_decrypted}")
             print(f"  Files disinfected : {rec_report.files_disinfected}")
@@ -367,10 +409,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 restored = quarantine.restore_item(
                     args.quarantine_id,
                     destination=args.destination,
+                    overwrite=bool(args.overwrite),
                 )
                 print(f"Restored to: {restored}")
                 return 0
-            except (KeyError, FileNotFoundError, ValueError) as exc:
+            except (KeyError, FileNotFoundError, FileExistsError, ValueError) as exc:
                 print(f"[ERROR] {exc}", file=sys.stderr)
                 return 1
         if args.quarantine_action == "purge":

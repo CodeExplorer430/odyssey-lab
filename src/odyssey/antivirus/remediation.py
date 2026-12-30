@@ -20,9 +20,11 @@ from odyssey.constants import (
     INFECTION_MANIFEST_FILE,
     LEGACY_VIRUS_SIGNATURE,
     LOCKED_PREFIX,
+    MAX_CONTENT_SCAN_BYTES,
     RECOVERED_SUFFIX,
     SANDBOX_MARKER_FILE,
     SNAPSHOT_DIR_NAME,
+    TEXT_EXTENSIONS,
     VIRUS_SIGNATURE,
 )
 from odyssey.crypto.base import Cipher
@@ -57,19 +59,27 @@ _LEGACY_MARKER_SUBSTRINGS: tuple[str, ...] = (
 )
 
 
+_ODYSSEY_FOOTER_PREFIXES: tuple[str, ...] = (
+    f"<!-- {VIRUS_SIGNATURE}",
+    f"<!-- {LEGACY_VIRUS_SIGNATURE}",
+    "<!-- Encryption:",
+    "<!-- Cipher-Metadata:",
+    "<!-- Original:",
+    "<!-- Document Type:",
+    "<!-- Timestamp:",
+)
+
+
+def _is_odyssey_comment(line: str) -> bool:
+    stripped = line.strip()
+    return any(stripped.startswith(prefix) for prefix in _ODYSSEY_FOOTER_PREFIXES)
+
+
 def strip_infection_markers(text: str) -> str:
     """Remove v3 and legacy v2.x Odyssey infection marker lines cleanly."""
     cleaned_lines: list[str] = []
     for line in text.splitlines():
-        stripped = line.strip()
-        if any(token in line for token in _LEGACY_MARKER_SUBSTRINGS):
-            continue
-        if (
-            (stripped.startswith("<!--") and "ODYSSEY" in stripped)
-            or (stripped.startswith("#") and "ODYSSEY" in stripped)
-            or (stripped.startswith("/*") and "ODYSSEY" in stripped)
-            or (stripped.startswith("//") and "ODYSSEY" in stripped)
-        ):
+        if any(token in line for token in _LEGACY_MARKER_SUBSTRINGS) or _is_odyssey_comment(line):
             continue
         cleaned_lines.append(line)
     return "\n".join(cleaned_lines).strip("\n")
@@ -141,19 +151,31 @@ class AntivirusRemediator:
         )
         return report
 
+    def _prune_dirs(self, current: Path, dirnames: list[str]) -> list[str]:
+        q_dir = self._quarantine.quarantine_dir
+        return [
+            d
+            for d in sorted(dirnames)
+            if d != SNAPSHOT_DIR_NAME
+            and not (current / d).is_symlink()
+            and (current / d).resolve() != q_dir
+        ]
+
     def _unlock_files(self, directory: Path, report: RecoveryReport) -> None:
         for dirpath, dirnames, filenames in os.walk(directory):
-            dirnames[:] = [d for d in dirnames if d != SNAPSHOT_DIR_NAME]
             current = Path(dirpath)
+            dirnames[:] = self._prune_dirs(current, dirnames)
             for name in filenames:
                 if not name.startswith(LOCKED_PREFIX):
                     continue
                 locked_path = current / name
+                if locked_path.is_symlink():
+                    continue
                 unlocked_name = name[len(LOCKED_PREFIX) :]
                 unlocked_path = current / unlocked_name
                 try:
                     if not unlocked_path.exists():
-                        locked_path.rename(unlocked_path)
+                        os.replace(locked_path, unlocked_path)
                         report.locked_files_restored += 1
                     else:
                         locked_path.unlink()
@@ -165,11 +187,17 @@ class AntivirusRemediator:
             has_marker = (directory / SANDBOX_MARKER_FILE).is_file()
             guard = SandboxGuard(directory, require_marker=has_marker)
             manager = SnapshotManager(guard)
-            restored, verified = manager.restore_snapshot()
+            snapshots = manager.list_snapshots()
+            if not snapshots:
+                return
+            latest_id = snapshots[-1]
+            restored, verified = manager.restore_snapshot(latest_id)
             report.snapshot_files_restored += restored
             report.verified_hashes += verified
-            if restored > 0:
-                shutil.rmtree(manager.base_dir, ignore_errors=True)
+            if restored > 0 and verified == restored:
+                shutil.rmtree(manager.base_dir / latest_id, ignore_errors=True)
+                if not manager.list_snapshots():
+                    shutil.rmtree(manager.base_dir, ignore_errors=True)
                 self._logger.log(
                     f"Restored {restored} original file(s) from snapshot "
                     f"({verified} hash-verified)",
@@ -200,6 +228,18 @@ class AntivirusRemediator:
             return create_cipher_from_metadata(json.loads(match.group(1)))
         return create_cipher("rot13")
 
+    def _is_confined_original_present(self, directory: Path, current: Path, orig_name: str) -> bool:
+        if not orig_name:
+            return False
+        rel = Path(orig_name)
+        if rel.is_absolute() or ".." in rel.parts:
+            return False
+        for base in (directory, current):
+            candidate = (base / rel).resolve()
+            if candidate.is_relative_to(directory) and candidate.is_file():
+                return True
+        return False
+
     def _process_encrypted_files(
         self,
         directory: Path,
@@ -209,47 +249,49 @@ class AntivirusRemediator:
         quarantine_threats: bool,
     ) -> None:
         for dirpath, dirnames, filenames in os.walk(directory):
-            dirnames[:] = [d for d in sorted(dirnames) if d != SNAPSHOT_DIR_NAME]
             current = Path(dirpath)
+            dirnames[:] = self._prune_dirs(current, dirnames)
             for fname in sorted(filenames):
                 if ENCRYPTED_SUFFIX not in fname:
                     continue
                 entry = current / fname
+                if entry.is_symlink():
+                    continue
                 rel_key = entry.relative_to(directory).as_posix()
                 info = manifest.get(rel_key) or manifest.get(entry.name)
                 orig_name = str(info.get("original_filename", "")) if info else ""
 
                 # Original is already intact or restored from snapshot; dispose of encrypted copy
-                original_exists = bool(orig_name) and (
-                    (directory / orig_name).is_file() or (current / orig_name).is_file()
-                )
+                original_exists = self._is_confined_original_present(directory, current, orig_name)
+                recovered_ok = True
                 if not original_exists:
                     if entry.suffix.lower() == ".docx":
-                        self._recover_docx(entry, info, report)
+                        recovered_ok = self._recover_docx(entry, info, report)
                     else:
-                        self._recover_text(entry, info, report)
+                        recovered_ok = self._recover_text(entry, info, report)
 
-                self._dispose_threat(
-                    entry, "Odyssey encrypted artifact", report, quarantine_threats
-                )
+                if original_exists or recovered_ok:
+                    self._dispose_threat(
+                        entry, "Odyssey encrypted artifact", report, quarantine_threats
+                    )
 
     def _recover_docx(
         self,
         encrypted_path: Path,
         info: dict[str, Any] | None,
         report: RecoveryReport,
-    ) -> None:
+    ) -> bool:
         text, err = self._documents.extract_text(encrypted_path)
         if err or text is None:
             report.errors.append(f"DOCX recovery failed for {encrypted_path.name}: {err}")
-            return
+            return False
 
         cipher = self._resolve_cipher(text, info)
         body_lines = [
             line
             for line in text.splitlines()
             if not (
-                line.strip().startswith("<!--")
+                _is_odyssey_comment(line)
                 or line.startswith("Encrypted Document -")
                 or line.startswith("Encrypted Content:")
                 or line.startswith("Educational Note:")
@@ -270,16 +312,20 @@ class AntivirusRemediator:
         if ok:
             report.word_docs_recovered += 1
             report.files_decrypted += 1
-        else:
-            report.errors.append(f"DOCX write failed for {out_path.name}: {write_err}")
+            return True
+        report.errors.append(f"DOCX write failed for {out_path.name}: {write_err}")
+        return False
 
     def _recover_text(
         self,
         encrypted_path: Path,
         info: dict[str, Any] | None,
         report: RecoveryReport,
-    ) -> None:
+    ) -> bool:
         try:
+            if encrypted_path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
+                report.errors.append(f"Encrypted file exceeds size cap: {encrypted_path.name}")
+                return False
             raw = encrypted_path.read_text(encoding="utf-8", errors="replace")
             cipher = self._resolve_cipher(raw, info)
             lines = raw.splitlines()
@@ -289,7 +335,7 @@ class AntivirusRemediator:
                     start_idx = idx + 1
                     break
 
-            body = [line for line in lines[start_idx:] if not line.strip().startswith("<!--")]
+            body = [line for line in lines[start_idx:] if not _is_odyssey_comment(line)]
             decrypted = strip_infection_markers(cipher.decrypt("\n".join(body).strip()))
 
             # Determine clean output filename preserving original extension where safe
@@ -307,8 +353,10 @@ class AntivirusRemediator:
             out_path = encrypted_path.parent / f"{orig_stem}{RECOVERED_SUFFIX}{out_ext}"
             out_path.write_text(f"{decrypted}\n", encoding="utf-8")
             report.files_decrypted += 1
+            return True
         except Exception as exc:
             report.errors.append(f"Text decryption failed for {encrypted_path.name}: {exc}")
+            return False
 
     def _process_infected_files(
         self,
@@ -328,27 +376,23 @@ class AntivirusRemediator:
                 pass
 
         for dirpath, dirnames, filenames in os.walk(directory):
-            dirnames[:] = [d for d in sorted(dirnames) if d != SNAPSHOT_DIR_NAME]
             current = Path(dirpath)
+            dirnames[:] = self._prune_dirs(current, dirnames)
             for fname in sorted(filenames):
                 entry = current / fname
+                if entry.is_symlink():
+                    continue
                 if INFECTED_SUFFIX in fname:
                     self._dispose_threat(entry, "Odyssey infected copy", report, quarantine_threats)
                     report.files_disinfected += 1
                     continue
                 if fname in ARTIFACT_FILENAMES or fname == SANDBOX_MARKER_FILE:
                     continue
-                if entry.suffix.lower() in {
-                    ".docx",
-                    ".pdf",
-                    ".xlsx",
-                    ".pptx",
-                    ".odt",
-                    ".ods",
-                    ".odp",
-                }:
+                if entry.suffix.lower() not in TEXT_EXTENSIONS:
                     continue
                 try:
+                    if entry.stat().st_size > MAX_CONTENT_SCAN_BYTES:
+                        continue
                     content = entry.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     continue
@@ -360,9 +404,15 @@ class AntivirusRemediator:
                     report.files_disinfected += 1
 
     def _cleanup_artifacts(self, directory: Path, report: RecoveryReport) -> None:
-        for name in sorted(ARTIFACT_FILENAMES):
-            path = directory / name
-            if path.is_file():
+        for dirpath, dirnames, filenames in os.walk(directory):
+            current = Path(dirpath)
+            dirnames[:] = self._prune_dirs(current, dirnames)
+            for name in sorted(filenames):
+                if name not in ARTIFACT_FILENAMES:
+                    continue
+                path = current / name
+                if path.is_symlink() or not path.is_file():
+                    continue
                 try:
                     path.unlink()
                     report.artifacts_removed += 1

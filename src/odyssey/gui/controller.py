@@ -42,13 +42,15 @@ class GuiController:
 
     @property
     def quarantine(self) -> QuarantineManager:
-        return self._quarantine
+        with self._lock:
+            return self._quarantine
 
     def set_quarantine_dir(self, quarantine_dir: Path) -> None:
         """Update quarantine vault directory cleanly when user changes settings."""
-        self._quarantine = QuarantineManager(quarantine_dir=quarantine_dir, logger=self._logger)
-        self._scanner = AntivirusScanner(quarantine_dir=quarantine_dir, logger=self._logger)
-        self._remediator = AntivirusRemediator(quarantine=self._quarantine, logger=self._logger)
+        with self._lock:
+            self._quarantine = QuarantineManager(quarantine_dir=quarantine_dir, logger=self._logger)
+            self._scanner = AntivirusScanner(quarantine_dir=quarantine_dir, logger=self._logger)
+            self._remediator = AntivirusRemediator(quarantine=self._quarantine, logger=self._logger)
 
     @property
     def is_busy(self) -> bool:
@@ -57,7 +59,8 @@ class GuiController:
 
     @property
     def is_watching(self) -> bool:
-        return self._watcher is not None
+        with self._lock:
+            return self._watcher is not None
 
     def _on_log(self, category: str, message: str) -> None:
         self._events.put(GuiEvent(kind="log", payload=(category, message)))
@@ -91,6 +94,7 @@ class GuiController:
                 self._emit_progress(100, f"Scan complete — {report.threats_detected} finding(s)")
                 self._events.put(GuiEvent(kind="scan_complete", payload=report))
             except Exception as exc:
+                self._emit_progress(0, "Scan failed")
                 self._events.put(GuiEvent(kind="error", payload=str(exc)))
             finally:
                 with self._lock:
@@ -120,6 +124,7 @@ class GuiController:
                 self._emit_progress(100, "Recovery complete")
                 self._events.put(GuiEvent(kind="recovery_complete", payload=report))
             except Exception as exc:
+                self._emit_progress(0, "Recovery failed")
                 self._events.put(GuiEvent(kind="error", payload=str(exc)))
             finally:
                 with self._lock:
@@ -150,6 +155,7 @@ class GuiController:
                 self._emit_progress(100, f"Simulation {report.run_id} finished")
                 self._events.put(GuiEvent(kind="sim_complete", payload=report))
             except Exception as exc:
+                self._emit_progress(0, "Simulation failed")
                 self._events.put(GuiEvent(kind="error", payload=str(exc)))
             finally:
                 with self._lock:
@@ -161,14 +167,15 @@ class GuiController:
 
     def start_watch(self, target_dir: Path, *, poll_interval: float = 0.75) -> bool:
         """Start real-time background polling watch on `target_dir`."""
-        if self._watcher is not None:
-            return False
-        watcher = SandboxWatcher(
-            target_dir,
-            quarantine_dir=self._quarantine.quarantine_dir,
-            poll_interval=poll_interval,
-        )
-        self._watcher = watcher
+        with self._lock:
+            if self._watcher is not None:
+                return False
+            watcher = SandboxWatcher(
+                target_dir,
+                quarantine_dir=self._quarantine.quarantine_dir,
+                poll_interval=poll_interval,
+            )
+            self._watcher = watcher
 
         def _on_event(event: WatchEvent) -> None:
             self._events.put(GuiEvent(kind="watch_event", payload=event))
@@ -180,7 +187,9 @@ class GuiController:
             except Exception as exc:
                 self._events.put(GuiEvent(kind="error", payload=str(exc)))
             finally:
-                self._watcher = None
+                with self._lock:
+                    if self._watcher is watcher:
+                        self._watcher = None
                 self._events.put(GuiEvent(kind="watch_stopped", payload=None))
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -188,5 +197,7 @@ class GuiController:
 
     def stop_watch(self) -> None:
         """Stop the active background sandbox watcher if running."""
-        if self._watcher is not None:
-            self._watcher.stop()
+        with self._lock:
+            watcher = self._watcher
+        if watcher is not None:
+            watcher.stop()

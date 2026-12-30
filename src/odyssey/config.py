@@ -10,8 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from odyssey.constants import DEFAULT_QUARANTINE_DIR, DEFAULT_SANDBOX_DIR
+from odyssey.crypto.registry import SUPPORTED_CIPHERS
+from odyssey.gui.palettes import THEME_ORDER
+from odyssey.models import SimulationMode
 
 MAX_RECENT_SANDBOXES = 6
+_VALID_MODES: frozenset[str] = frozenset(m.value for m in SimulationMode)
 
 
 def default_config_path() -> Path:
@@ -79,17 +83,26 @@ def load_preferences(config_path: Path | None = None) -> UserPreferences:
         view_mode = str(raw.get("report_view_mode", defaults.report_view_mode))
         if view_mode not in {"summary", "tree", "json"}:
             view_mode = defaults.report_view_mode
+        theme = str(raw.get("theme", defaults.theme))
+        if theme not in THEME_ORDER:
+            theme = defaults.theme
+        default_cipher = str(raw.get("default_cipher", defaults.default_cipher))
+        if default_cipher not in SUPPORTED_CIPHERS:
+            default_cipher = defaults.default_cipher
+        default_mode = str(raw.get("default_mode", defaults.default_mode))
+        if default_mode not in _VALID_MODES:
+            default_mode = defaults.default_mode
         return UserPreferences(
             preferred_sandbox_dir=str(
                 raw.get("preferred_sandbox_dir", defaults.preferred_sandbox_dir)
             ),
             recent_sandbox_dirs=clean_recents,
             quarantine_dir=str(raw.get("quarantine_dir", defaults.quarantine_dir)),
-            theme=str(raw.get("theme", defaults.theme)),
+            theme=theme,
             font_scale=round(max(0.9, min(1.4, font_scale)), 2),
             reduce_motion=bool(raw.get("reduce_motion", defaults.reduce_motion)),
-            default_cipher=str(raw.get("default_cipher", defaults.default_cipher)),
-            default_mode=str(raw.get("default_mode", defaults.default_mode)),
+            default_cipher=default_cipher,
+            default_mode=default_mode,
             recursive_default=bool(raw.get("recursive_default", defaults.recursive_default)),
             watch_interval=round(max(0.25, min(10.0, watch_interval)), 2),
             report_view_mode=view_mode,
@@ -103,8 +116,10 @@ def load_preferences(config_path: Path | None = None) -> UserPreferences:
 
 
 def save_preferences(prefs: UserPreferences, config_path: Path | None = None) -> Path:
-    """Persist user preferences to disk in UTF-8 JSON format."""
+    """Persist user preferences atomically to disk in UTF-8 JSON format."""
     target = config_path or default_config_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(prefs.to_dict(), indent=2), encoding="utf-8")
+    tmp_path = target.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(prefs.to_dict(), indent=2), encoding="utf-8")
+    os.replace(tmp_path, target)
     return target

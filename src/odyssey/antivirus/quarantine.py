@@ -42,6 +42,8 @@ class QuarantineManager:
     def quarantine_file(self, file_path: Path, reason: str) -> QuarantineRecord:
         """Move a detected file into quarantine safely across filesystems."""
         self.initialize()
+        if file_path.is_symlink():
+            raise ValueError(f"Refusing to quarantine symlink: {file_path}")
         source = file_path.resolve()
         if not source.is_file():
             raise FileNotFoundError(f"Cannot quarantine missing file: {source}")
@@ -88,10 +90,13 @@ class QuarantineManager:
         *,
         destination: Path | None = None,
         verify_hash: bool = True,
+        overwrite: bool = False,
     ) -> Path:
         """Restore a quarantined file back to its original (or custom) location."""
         record = self._find_record(quarantine_id)
-        q_path = Path(record.quarantined_path)
+        q_path = Path(record.quarantined_path).resolve()
+        if not q_path.is_relative_to(self._dir):
+            raise ValueError(f"Quarantined path escapes vault directory: {q_path}")
         if not q_path.is_file():
             raise FileNotFoundError(f"Quarantined payload missing: {q_path}")
 
@@ -104,6 +109,11 @@ class QuarantineManager:
                 )
 
         target = destination.resolve() if destination is not None else Path(record.original_path)
+        if target.exists() and not overwrite:
+            raise FileExistsError(
+                f"Restore destination already exists: {target}. "
+                "Specify a custom destination or overwrite=True."
+            )
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(q_path), str(target))
 
@@ -117,7 +127,9 @@ class QuarantineManager:
     def purge_item(self, quarantine_id: str) -> bool:
         """Permanently delete a single quarantined file and its metadata."""
         record = self._find_record(quarantine_id)
-        q_path = Path(record.quarantined_path)
+        q_path = Path(record.quarantined_path).resolve()
+        if not q_path.is_relative_to(self._dir):
+            raise ValueError(f"Quarantined path escapes vault directory: {q_path}")
         meta_path = self._meta_path(q_path)
         removed = False
         if q_path.exists():

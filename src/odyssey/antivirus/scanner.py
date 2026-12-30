@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,37 @@ from odyssey.logging_utils import EventLogger, calculate_sha256, utc_now_iso
 from odyssey.models import ScanReport, ThreatFinding, ThreatSeverity
 
 _CIPHER_META_RE = re.compile(r"Cipher-Metadata:\s*(\{.*?\})")
+_CODE_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        ".py",
+        ".js",
+        ".ts",
+        ".jsx",
+        ".tsx",
+        ".css",
+        ".html",
+        ".htm",
+        ".xml",
+        ".json",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".ini",
+        ".cfg",
+        ".sql",
+        ".sh",
+        ".bat",
+        ".ps1",
+        ".c",
+        ".cpp",
+        ".h",
+        ".java",
+        ".go",
+        ".rs",
+        ".rb",
+        ".php",
+    }
+)
 
 
 def deduplicate_roots(directories: list[Path]) -> list[Path]:
@@ -107,22 +139,52 @@ class AntivirusScanner:
                 seen_files.add(resolved)
                 self._scan_file(resolved, report)
 
+    def scan_single_file(self, file_path: Path, report: ScanReport) -> None:
+        """Scan a single resolved file and append findings to report."""
+        self._scan_file(file_path, report)
+
     def _scan_file(self, file_path: Path, report: ScanReport) -> None:
         filename = file_path.name
         ext = file_path.suffix.lower() or "<none>"
         report.files_scanned += 1
         report.document_types_scanned[ext] = report.document_types_scanned.get(ext, 0) + 1
 
+        is_enc_name = self._signatures.is_encrypted_filename(filename)
+        is_inf_name = self._signatures.is_infected_filename(filename)
+        is_art_name = self._signatures.is_artifact_filename(filename)
+
         try:
-            file_hash = calculate_sha256(file_path)
+            file_size = file_path.stat().st_size
         except OSError as exc:
-            report.errors.append(f"Hash failed for {file_path}: {exc}")
+            report.errors.append(f"Stat failed for {file_path}: {exc}")
             return
 
+        # Skip hashing large unsupported files (e.g. .iso/.mp4) that have no filename indicators
+        needs_content = ext in SUPPORTED_EXTENSIONS and file_size <= MAX_CONTENT_SCAN_BYTES
+        if not (is_enc_name or is_inf_name or is_art_name or needs_content):
+            if ext in SUPPORTED_EXTENSIONS and file_size > MAX_CONTENT_SCAN_BYTES:
+                self._logger.log(
+                    f"Skipped deep content scan for large file ({file_size} B): {filename}",
+                    "INFO",
+                )
+            return
+
+        file_hash: str | None = None
+
+        def _get_hash() -> str | None:
+            nonlocal file_hash
+            if file_hash is None:
+                try:
+                    file_hash = calculate_sha256(file_path)
+                except OSError as exc:
+                    report.errors.append(f"Hash failed for {file_path}: {exc}")
+            return file_hash
+
         detected_for_file = False
+        infected_copy_idx: int | None = None
         now = utc_now_iso()
 
-        if self._signatures.is_encrypted_filename(filename):
+        if is_enc_name:
             report.encrypted_files_found += 1
             detected_for_file = True
             report.findings.append(
@@ -131,29 +193,30 @@ class AntivirusScanner:
                     file_path=str(file_path),
                     severity=ThreatSeverity.HIGH,
                     description=f"Odyssey encrypted/locked artifact: {filename}",
-                    file_hash=file_hash,
+                    file_hash=_get_hash(),
                     document_type=ext,
                     detected_at=now,
                 )
             )
             self._logger.log(f"Encrypted/locked file detected: {filename}", "DETECTION")
 
-        if self._signatures.is_infected_filename(filename):
+        if is_inf_name:
             report.infected_files_found += 1
             detected_for_file = True
+            infected_copy_idx = len(report.findings)
             report.findings.append(
                 ThreatFinding(
                     finding_type="infected_copy",
                     file_path=str(file_path),
                     severity=ThreatSeverity.HIGH,
                     description=f"Odyssey infected copy filename: {filename}",
-                    file_hash=file_hash,
+                    file_hash=_get_hash(),
                     document_type=ext,
                     detected_at=now,
                 )
             )
 
-        if self._signatures.is_artifact_filename(filename):
+        if is_art_name:
             report.artifacts_found += 1
             detected_for_file = True
             report.findings.append(
@@ -162,7 +225,7 @@ class AntivirusScanner:
                     file_path=str(file_path),
                     severity=ThreatSeverity.HIGH,
                     description=f"Odyssey simulator artifact: {filename}",
-                    file_hash=file_hash,
+                    file_hash=_get_hash(),
                     document_type=ext,
                     detected_at=now,
                 )
@@ -177,18 +240,7 @@ class AntivirusScanner:
                     report.decrypted_payload = payload
             return
 
-        if ext not in SUPPORTED_EXTENSIONS:
-            return
-
-        try:
-            file_size = file_path.stat().st_size
-        except OSError:
-            return
-        if file_size > MAX_CONTENT_SCAN_BYTES:
-            self._logger.log(
-                f"Skipped deep content scan for large file ({file_size} B): {filename}",
-                "INFO",
-            )
+        if not needs_content:
             return
 
         text, error = self._documents.extract_text(file_path)
@@ -197,23 +249,32 @@ class AntivirusScanner:
 
         infection_markers = self._signatures.find_infection_markers(text)
         if infection_markers:
-            if not self._signatures.is_infected_filename(filename):
-                report.infected_files_found += 1
-            detected_for_file = True
-            report.findings.append(
-                ThreatFinding(
-                    finding_type="infected_file",
-                    file_path=str(file_path),
-                    severity=ThreatSeverity.HIGH,
-                    description=(
-                        f"File contains {len(infection_markers)} Odyssey infection marker(s)"
-                    ),
-                    file_hash=file_hash,
-                    document_type=ext,
+            if infected_copy_idx is not None:
+                # Merge content indicators into existing infected_copy finding (no duplicate count)
+                report.findings[infected_copy_idx] = replace(
+                    report.findings[infected_copy_idx],
                     indicators=infection_markers,
-                    detected_at=now,
+                    description=(
+                        f"Odyssey infected copy ({len(infection_markers)} marker(s)): {filename}"
+                    ),
                 )
-            )
+            else:
+                report.infected_files_found += 1
+                detected_for_file = True
+                report.findings.append(
+                    ThreatFinding(
+                        finding_type="infected_file",
+                        file_path=str(file_path),
+                        severity=ThreatSeverity.HIGH,
+                        description=(
+                            f"File contains {len(infection_markers)} Odyssey infection marker(s)"
+                        ),
+                        file_hash=_get_hash(),
+                        document_type=ext,
+                        indicators=infection_markers,
+                        detected_at=now,
+                    )
+                )
             self._logger.log(f"Infection markers detected in {filename}", "DETECTION")
 
         content_sigs = self._signatures.find_content_signatures(text)
@@ -225,7 +286,7 @@ class AntivirusScanner:
                     file_path=str(file_path),
                     severity=ThreatSeverity.HIGH,
                     description=f"Odyssey content signature matched in {filename}",
-                    file_hash=file_hash,
+                    file_hash=_get_hash(),
                     document_type=ext,
                     indicators=content_sigs,
                     detected_at=now,
@@ -235,7 +296,11 @@ class AntivirusScanner:
 
         if not detected_for_file:
             heuristic = detect_cipher(text)
-            if heuristic.detected and heuristic.cipher_name is not None:
+            skip_ioc_on_code = ext in _CODE_EXTENSIONS and heuristic.cipher_name in {
+                "substitution",
+                "vigenere",
+            }
+            if heuristic.detected and heuristic.cipher_name is not None and not skip_ioc_on_code:
                 report.findings.append(
                     ThreatFinding(
                         finding_type="heuristic_cipher",
@@ -245,7 +310,7 @@ class AntivirusScanner:
                             f"Suspected {heuristic.cipher_name.upper()} ciphertext "
                             f"(confidence={heuristic.confidence:.2f})"
                         ),
-                        file_hash=file_hash,
+                        file_hash=_get_hash(),
                         document_type=ext,
                         cipher_hint=heuristic.cipher_name,
                         detected_at=now,
@@ -262,6 +327,8 @@ class AntivirusScanner:
         if not marker_path.is_file():
             return None
         try:
+            if marker_path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
+                return None
             data: dict[str, Any] = json.loads(marker_path.read_text(encoding="utf-8"))
             self._logger.log(f"Analyzed infection marker in {directory.name}", "DETECTION")
             return data
@@ -275,6 +342,8 @@ class AntivirusScanner:
         if not payload_path.is_file():
             return None
         try:
+            if payload_path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
+                return None
             raw = payload_path.read_text(encoding="utf-8", errors="replace")
             meta_match = _CIPHER_META_RE.search(raw)
             if meta_match:

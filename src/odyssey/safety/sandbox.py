@@ -22,43 +22,54 @@ class SandboxSecurityError(PermissionError):
     """Raised when an operation violates Odyssey sandbox confinement rules."""
 
 
-def _forbidden_roots() -> tuple[Path, ...]:
-    """Return sensitive OS/user root directories that can never be a sandbox."""
+def _forbidden_exact_roots() -> tuple[Path, ...]:
+    """Return sensitive directories forbidden as an exact sandbox root."""
     roots: list[Path] = [Path.home().resolve(), Path("/").resolve()]
     if os.name == "nt":
         system_drive = os.environ.get("SYSTEMDRIVE", "C:")
         roots.extend(
-            [
-                Path(f"{system_drive}\\").resolve(),
-                Path(f"{system_drive}\\Windows").resolve(),
-                Path(f"{system_drive}\\Program Files").resolve(),
-                Path(f"{system_drive}\\Program Files (x86)").resolve(),
-                Path(f"{system_drive}\\Users").resolve(),
-            ]
+            [Path(f"{system_drive}\\").resolve(), Path(f"{system_drive}\\Users").resolve()]
         )
     else:
-        for raw in (
-            "/etc",
-            "/usr",
-            "/bin",
-            "/sbin",
-            "/var",
-            "/System",
-            "/Library",
-            "/Applications",
-        ):
-            roots.append(Path(raw))
+        roots.append(Path("/var"))
     return tuple(roots)
 
 
+def _forbidden_system_trees() -> tuple[Path, ...]:
+    """Return OS system trees where both root and all subdirectories are forbidden."""
+    if os.name == "nt":
+        system_drive = os.environ.get("SYSTEMDRIVE", "C:")
+        return (
+            Path(f"{system_drive}\\Windows"),
+            Path(f"{system_drive}\\Program Files"),
+            Path(f"{system_drive}\\Program Files (x86)"),
+        )
+    return (
+        Path("/etc"),
+        Path("/usr"),
+        Path("/bin"),
+        Path("/sbin"),
+        Path("/System"),
+        Path("/Library"),
+        Path("/Applications"),
+    )
+
+
 def _is_forbidden_sandbox_root(candidate: Path) -> bool:
-    """Return True if candidate is a forbidden system/home directory."""
+    """Return True if candidate is a forbidden system/home directory or OS subtree."""
     resolved = candidate.resolve()
     if resolved == resolved.parent:
         return True
-    for forbidden in _forbidden_roots():
+    for forbidden in _forbidden_exact_roots():
         try:
             if resolved == forbidden.resolve():
+                return True
+        except OSError:
+            continue
+    for tree in _forbidden_system_trees():
+        try:
+            tree_resolved = tree.resolve()
+            if resolved == tree_resolved or resolved.is_relative_to(tree_resolved):
                 return True
         except OSError:
             continue
@@ -113,14 +124,17 @@ class SandboxGuard:
         """Verify target_path lies strictly inside sandbox root with no symlinks."""
         candidate = target_path if target_path.is_absolute() else self._root / target_path
 
-        # Check every existing segment along the path relative to sandbox root for symlinks
+        # Check every existing segment strictly inside sandbox root for symlinks
         if candidate.is_symlink():
             raise SandboxSecurityError(f"Refusing symlink inside sandbox: {candidate}")
         for parent in candidate.parents:
+            try:
+                if parent.resolve() == self._root:
+                    break
+            except OSError:
+                break
             if parent.is_symlink():
                 raise SandboxSecurityError(f"Refusing symlink parent path: {parent}")
-            if parent == self._root:
-                break
 
         resolved = candidate.resolve()
         if not resolved.is_relative_to(self._root):
@@ -207,14 +221,20 @@ class SnapshotManager:
 
         for entry in manifest.get("files", []):
             rel = Path(entry["relative_path"])
+            if rel.is_absolute() or ".." in rel.parts:
+                raise SandboxSecurityError(f"Unsafe snapshot relative_path: {rel}")
             backup_file = self._guard.assert_confined(files_dir / rel)
             target_file = self._guard.assert_confined(self._guard.root / rel)
             if not backup_file.is_file():
                 continue
+            expected_sha = entry.get("sha256")
+            if expected_sha and calculate_sha256(backup_file) != expected_sha:
+                # Refuse to overwrite user files with a tampered snapshot backup
+                continue
             target_file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(backup_file, target_file)
             restored += 1
-            if calculate_sha256(target_file) == entry.get("sha256"):
+            if not expected_sha or calculate_sha256(target_file) == expected_sha:
                 verified += 1
 
         return restored, verified

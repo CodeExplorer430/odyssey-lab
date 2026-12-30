@@ -217,6 +217,17 @@ class ScannerView(QWidget):
             lvl, f"{event.event_type.upper()} {Path(event.file_path).name} — {event.summary}"
         )
 
+    def clear_results(self) -> None:
+        """Clear stale findings and reset KPIs after recovery completes."""
+        self._last_report = None
+        self._selected_finding = None
+        self._analyze_btn.hide()
+        rm = self.reduce_motion
+        for card in self._cards:
+            card.set_value(0, reduce_motion=rm)
+        self._finding_list.set_findings([])
+        self._summary_panel.set_data(None)
+
     def display_report(self, report: ScanReport) -> None:
         self._last_report = report
         rm = self.reduce_motion
@@ -252,13 +263,25 @@ class ScannerView(QWidget):
         if err or not text:
             self._on_notify("Cannot Analyze", err or "No readable ciphertext found.", "warning")
             return
-        # Strip Odyssey header lines before divider if present
         lines = text.splitlines()
-        for idx, line in enumerate(lines):
-            if "=" * 20 in line:
-                lines = lines[idx + 1 :]
-                break
-        body = "\n".join(ln for ln in lines if not ln.strip().startswith("<!--")).strip()
+        if self._selected_finding.finding_type == "encrypted_file":
+            for idx, line in enumerate(lines):
+                if "=" * 20 in line:
+                    lines = lines[idx + 1 :]
+                    break
+            docx_headers = (
+                "Encrypted Document -",
+                "Encrypted Content:",
+                "Educational Note:",
+                "This document was encrypted",
+                "This document has been encrypted",
+            )
+            lines = [
+                ln
+                for ln in lines
+                if not (ln.strip().startswith("<!--") or ln.startswith(docx_headers))
+            ]
+        body = "\n".join(lines).strip()
         self.inspect_in_cipher_lab.emit(body or text, path.name)
 
     def _copy_sha(self, sha_hash: str) -> None:
@@ -284,12 +307,16 @@ class ScannerView(QWidget):
         if not out:
             return
         path = Path(out)
-        if fmt == "html":
-            export_html_report(self._last_report, path)
-        elif fmt == "md":
-            export_markdown_report(self._last_report, path)
-        elif fmt == "csv":
-            export_csv_report(self._last_report, path)
-        else:
-            export_json_report(self._last_report, path)
+        try:
+            if fmt == "html":
+                export_html_report(self._last_report, path)
+            elif fmt == "md":
+                export_markdown_report(self._last_report, path)
+            elif fmt == "csv":
+                export_csv_report(self._last_report, path)
+            else:
+                export_json_report(self._last_report, path)
+        except OSError as exc:
+            self._on_notify("Export Failed", str(exc), "error")
+            return
         self._on_notify("Report Exported", f"Saved {fmt.upper()} report to {path.name}", "success")

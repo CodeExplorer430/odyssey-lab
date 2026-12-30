@@ -1,4 +1,4 @@
-"""Forensic report exporters in JSON, Markdown, and standalone styled HTML."""
+"""Forensic report exporters in JSON, CSV, Markdown, and standalone styled HTML."""
 
 from __future__ import annotations
 
@@ -17,6 +17,16 @@ def export_json_report(report: ScanReport, output_path: Path) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
     return output_path
+
+
+_CSV_FORMULA_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value: str) -> str:
+    """Neutralize leading spreadsheet formula triggers (OWASP CWE-1236)."""
+    if value and value[0] in _CSV_FORMULA_PREFIXES:
+        return f"'{value}"
+    return value
 
 
 def export_csv_report(report: ScanReport, output_path: Path) -> Path:
@@ -38,14 +48,14 @@ def export_csv_report(report: ScanReport, output_path: Path) -> Path:
         for finding in report.findings:
             writer.writerow(
                 [
-                    finding.severity.value,
-                    finding.finding_type,
-                    finding.file_path,
-                    finding.document_type or "",
-                    finding.file_hash or "",
-                    finding.cipher_hint or "",
-                    finding.description,
-                    finding.detected_at,
+                    _sanitize_csv_cell(finding.severity.value),
+                    _sanitize_csv_cell(finding.finding_type),
+                    _sanitize_csv_cell(finding.file_path),
+                    _sanitize_csv_cell(finding.document_type or ""),
+                    _sanitize_csv_cell(finding.file_hash or ""),
+                    _sanitize_csv_cell(finding.cipher_hint or ""),
+                    _sanitize_csv_cell(finding.description),
+                    _sanitize_csv_cell(finding.detected_at),
                 ]
             )
     return output_path

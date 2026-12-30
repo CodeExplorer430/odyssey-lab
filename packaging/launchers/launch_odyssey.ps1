@@ -11,8 +11,11 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 Set-Location $RepoRoot
 
-if (Get-Command uv -ErrorAction SilentlyContinue) {
-    & uv run odyssey-lab @PassThruArgs
+$VenvBin = Join-Path $RepoRoot ".venv\Scripts\odyssey-lab.exe"
+if (Test-Path $VenvBin) {
+    & $VenvBin @PassThruArgs
+} elseif (Get-Command uv -ErrorAction SilentlyContinue) {
+    & uv run --no-sync odyssey-lab @PassThruArgs
 } else {
     & python -m odyssey @PassThruArgs
 }

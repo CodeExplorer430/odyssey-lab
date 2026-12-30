@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
+)
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from odyssey.crypto.detector import ENGLISH_LETTER_FREQUENCIES
@@ -51,7 +60,7 @@ class FrequencyChartWidget(QWidget):
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.valueChanged.connect(self._on_anim_frame)
-        anim.start()
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
         self._anim = anim
 
     def _on_anim_frame(self, t_val: object) -> None:
@@ -105,22 +114,26 @@ class FrequencyChartWidget(QWidget):
         max_val = max(0.16, max(self._values, default=0.0) * 1.15)
         base_y = pad_t + chart_h
 
-        small_font = QFont(self.font().family(), 8)
-        bold_font = QFont(self.font().family(), 8, QFont.Weight.Bold)
+        pt = max(8, min(11, self.font().pointSize() - 1 if self.font().pointSize() > 8 else 8))
+        small_font = QFont(self.font().family(), pt)
+        bold_font = QFont(self.font().family(), pt, QFont.Weight.Bold)
         p.setFont(small_font)
+        fm = QFontMetricsF(small_font)
 
         # Legend
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(pal.accent))
         p.drawRoundedRect(QRectF(pad_l, 9, 10, 8), 2.5, 2.5)
         p.setPen(QColor(pal.muted))
-        p.drawText(QPointF(pad_l + 15, 17), "Text Frequency")
+        lbl1 = "Text Frequency"
+        p.drawText(QPointF(pad_l + 15, 17), lbl1)
 
+        dot_x = pad_l + 28.0 + fm.horizontalAdvance(lbl1)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(pal.secondary))
-        p.drawEllipse(QPointF(pad_l + 120, 13), 3.5, 3.5)
+        p.drawEllipse(QPointF(dot_x, 13), 3.5, 3.5)
         p.setPen(QColor(pal.muted))
-        p.drawText(QPointF(pad_l + 129, 17), "English Baseline (hover bars for exact %)")
+        p.drawText(QPointF(dot_x + 9.0, 17), "English Baseline (hover bars for exact %)")
 
         # Dashed horizontal gridlines
         grid_pen = QPen(QColor(pal.border), 1.0, Qt.PenStyle.DashLine)

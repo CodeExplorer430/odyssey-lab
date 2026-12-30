@@ -132,10 +132,16 @@ class QuarantineTab(ttk.Frame):
             "Confirm Permanent Purge", f"Permanently delete {len(selected)} quarantined item(s)?"
         ):
             return
+        purged = 0
         for qid in selected:
-            self._quarantine.purge_item(qid)
+            try:
+                self._quarantine.purge_item(qid)
+                purged += 1
+            except (KeyError, OSError, ValueError) as exc:
+                self._on_notify("Purge Failed", f"{qid}: {exc}", "error")
         self.refresh()
-        self._on_notify("Purged", f"Deleted {len(selected)} quarantined item(s).", "info")
+        if purged:
+            self._on_notify("Purged", f"Deleted {purged} quarantined item(s).", "info")
 
     def _purge_all(self) -> None:
         records = self._quarantine.list_records()
@@ -145,6 +151,10 @@ class QuarantineTab(ttk.Frame):
             "Confirm Purge All", f"Permanently delete all {len(records)} quarantined item(s)?"
         ):
             return
-        count = self._quarantine.purge_all()
+        try:
+            count = self._quarantine.purge_all()
+        except (KeyError, OSError, ValueError) as exc:
+            self._on_notify("Purge Failed", str(exc), "error")
+            return
         self.refresh()
         self._on_notify("Vault Cleared", f"Deleted {count} quarantined item(s).", "info")

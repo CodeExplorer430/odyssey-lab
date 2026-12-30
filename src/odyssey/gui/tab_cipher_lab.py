@@ -138,9 +138,20 @@ class CipherLabTab(ttk.Frame):
 
     def _refresh_analysis(self, text: str) -> None:
         ioc = compute_index_of_coincidence(text)
-        hint = "English-like" if ioc >= 0.058 else ("Polyalphabetic / Flat" if ioc > 0.0 else "N/A")
+        hint = "English-like" if ioc >= 0.052 else ("Polyalphabetic / Flat" if ioc > 0.0 else "N/A")
         self._ioc_var.set(f"Index of Coincidence (IoC): {ioc:.4f} ({hint})")
         self._chart.update_frequencies(compute_letter_frequencies(text))
+        res = detect_cipher(text)
+        if res.detected and res.cipher_name:
+            pretty = cipher_label(res.cipher_name)
+            extra = ""
+            if "estimated_key_length" in res.suggested_params:
+                extra = f" • est. key len ~{res.suggested_params['estimated_key_length']}"
+            elif "shift" in res.suggested_params:
+                extra = f" • shift {res.suggested_params['shift']}"
+            self._detect_var.set(f"Detected: {pretty} ({int(res.confidence * 100)}%){extra}")
+        else:
+            self._detect_var.set("Heuristic: Plaintext / Unknown")
 
     def _encrypt(self) -> None:
         try:
@@ -181,10 +192,4 @@ class CipherLabTab(ttk.Frame):
 
     def _auto_detect(self) -> None:
         sample = self._output_text.get_content() or self._input_text.get_content()
-        res = detect_cipher(sample)
         self._refresh_analysis(sample)
-        if res.detected and res.cipher_name:
-            pretty = cipher_label(res.cipher_name)
-            self._detect_var.set(f"Detected: {pretty} ({int(res.confidence * 100)}% confidence)")
-        else:
-            self._detect_var.set("Heuristic Detector: Appears to be plain text or unknown cipher")

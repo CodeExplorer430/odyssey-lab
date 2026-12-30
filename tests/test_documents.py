@@ -128,12 +128,17 @@ def test_opendocument_rtf_and_structured_text_formats(tmp_path: Path) -> None:
         assert err is None and text is not None
         assert ext.lstrip(".").upper() in text
 
-    # RTF extraction
+    # RTF extraction (preserves \pard without turning it into 'd' and strips fonttbl)
     rtf_path = tmp_path / "notes.rtf"
-    rtf_path.write_text(r"{\rtf1\ansi Hello \b Odyssey\b0 \par Second line}", encoding="utf-8")
+    rtf_path.write_text(
+        r"{\rtf1\ansi{\fonttbl\f0 Arial;}\pard Hello \b Odyssey\b0 \par Second line}",
+        encoding="utf-8",
+    )
     rtf_text, rtf_err = processor.extract_text(rtf_path)
     assert rtf_err is None and rtf_text is not None
     assert "Hello Odyssey" in rtf_text and "Second line" in rtf_text
+    assert "Arial" not in rtf_text
+    assert not rtf_text.startswith("d ")
 
     # Structured config & code formats (.yaml, .xml, .toml, .sql)
     for name, body in (

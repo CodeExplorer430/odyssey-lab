@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing Git tag / Release to attach binaries to (e.g. v4.1.0)"
+        description: "Existing Git tag / Release to attach binaries to (e.g. v4.1.1)"
         required: true
-        default: "v4.1.0"
+        default: "v4.1.1"
         type: string
 
 concurrency:
@@ -40,6 +40,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -69,6 +71,7 @@ jobs:
         shell: bash
         run: |
           QT_QPA_PLATFORM=offscreen ./dist/odyssey-lab/odyssey-lab --help
+          QT_QPA_PLATFORM=offscreen ./dist/odyssey-lab/odyssey-lab --version
           mkdir -p release-assets
           tar -czf "release-assets/${{ matrix.artifact }}" -C dist odyssey-lab
 
@@ -77,6 +80,7 @@ jobs:
         shell: bash
         run: |
           QT_QPA_PLATFORM=offscreen "./dist/Odyssey Security Lab.app/Contents/MacOS/odyssey-lab" --help
+          QT_QPA_PLATFORM=offscreen "./dist/Odyssey Security Lab.app/Contents/MacOS/odyssey-lab" --version
           mkdir -p release-assets
           ditto -c -k --sequesterRsrc --keepParent "dist/Odyssey Security Lab.app" "release-assets/${{ matrix.artifact }}"
 
@@ -112,6 +116,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - name: Download all platform archives
         uses: actions/download-artifact@v8.0.2

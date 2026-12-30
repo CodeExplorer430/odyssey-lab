@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -56,6 +57,10 @@ class SandboxWatcher:
     def stop(self) -> None:
         """Signal the watcher loop to terminate cleanly."""
         self._stop_event.set()
+
+    def reset(self) -> None:
+        """Clear a previous stop signal before explicitly reusing a watcher."""
+        self._stop_event.clear()
 
     def _capture_state(self) -> dict[Path, tuple[int, int]]:
         state: dict[Path, tuple[int, int]] = {}
@@ -120,7 +125,7 @@ class SandboxWatcher:
         from odyssey.models import ScanReport
 
         mini_report = ScanReport(scanned_roots=[str(self._target)], started_at=timestamp)
-        self._scanner._scan_file(file_path, mini_report)
+        self._scanner.scan_single_file(file_path, mini_report)
         if mini_report.findings:
             descriptions = "; ".join(f.description for f in mini_report.findings[:2])
             return WatchEvent(
@@ -145,21 +150,24 @@ class SandboxWatcher:
         duration_seconds: float | None = None,
     ) -> list[WatchEvent]:
         """Poll continuously until `stop()` is called or `duration_seconds` elapses."""
-        self._stop_event.clear()
+        if self._stop_event.is_set():
+            return []
         self.seed_baseline()
         collected: list[WatchEvent] = []
-        elapsed = 0.0
+        deadline = time.monotonic() + duration_seconds if duration_seconds is not None else None
 
         while not self._stop_event.is_set():
-            if duration_seconds is not None and elapsed >= duration_seconds:
-                break
-            wait_time = self._poll_interval
-            if duration_seconds is not None:
-                wait_time = min(wait_time, max(0.0, duration_seconds - elapsed))
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                wait_time = min(self._poll_interval, remaining)
+            else:
+                wait_time = self._poll_interval
             if self._stop_event.wait(timeout=wait_time):
                 break
-            elapsed += wait_time
             for event in self.poll_once():
-                collected.append(event)
+                if len(collected) < 500:
+                    collected.append(event)
                 callback(event)
         return collected

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import math
 import tkinter as tk
 from collections.abc import Callable
 
@@ -89,53 +88,3 @@ class MotionManager:
                 self._after_ids.add(aid)
 
         _tick(1)
-
-
-class StatusPulse(tk.Canvas):
-    """Animated status dot indicating idle vs. active scanning/watching."""
-
-    def __init__(self, parent: tk.Misc, *, bg: str, idle_color: str, active_color: str) -> None:
-        super().__init__(parent, width=18, height=18, bg=bg, highlightthickness=0)
-        self._idle_color = idle_color
-        self._active_color = active_color
-        self._active = False
-        self._phase = 0.0
-        self._after_id: str | None = None
-        self._ring = self.create_oval(2, 2, 16, 16, outline="", width=2)
-        self._dot = self.create_oval(5, 5, 13, 13, fill=idle_color, outline="")
-
-    def update_colors(self, *, bg: str, idle_color: str, active_color: str) -> None:
-        """Apply new theme colors."""
-        self.configure(bg=bg)
-        self._idle_color = idle_color
-        self._active_color = active_color
-        self.itemconfigure(self._dot, fill=active_color if self._active else idle_color)
-
-    def set_active(self, active: bool, *, reduce_motion: bool = False) -> None:
-        """Start or stop pulsing animation."""
-        self._active = active
-        if self._after_id is not None:
-            with contextlib.suppress(tk.TclError):
-                self.after_cancel(self._after_id)
-            self._after_id = None
-
-        if not active:
-            self.itemconfigure(self._dot, fill=self._idle_color)
-            self.itemconfigure(self._ring, outline="")
-            return
-
-        self.itemconfigure(self._dot, fill=self._active_color)
-        if reduce_motion:
-            self.itemconfigure(self._ring, outline=self._active_color)
-            return
-        self._animate()
-
-    def _animate(self) -> None:
-        if not self._active:
-            return
-        self._phase = (self._phase + 0.35) % (2.0 * math.pi)
-        pulse = (math.sin(self._phase) + 1.0) / 2.0
-        pad = 1.5 + (1.0 - pulse) * 2.5
-        self.coords(self._ring, pad, pad, 18 - pad, 18 - pad)
-        self.itemconfigure(self._ring, outline=self._active_color if pulse > 0.25 else "")
-        self._after_id = self.after(60, self._animate)

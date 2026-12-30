@@ -1,4 +1,4 @@
-"""End-to-end CLI round-trip tests across all 4 classical ciphers and both modes."""
+"""End-to-end CLI round-trip tests across all 6 cipher modes and both safety modes."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from odyssey.cli.av_cli import main as av_main
+from odyssey.cli.lab_cli import build_parser as lab_parser
 from odyssey.cli.sim_cli import main as sim_main
 
 
@@ -121,6 +122,7 @@ def test_cli_report_exports_and_watch_subcommand(tmp_path: Path) -> None:
 
     html_path = tmp_path / "forensic.html"
     md_path = tmp_path / "forensic.md"
+    csv_path = tmp_path / "forensic.csv"
     json_path = tmp_path / "forensic.json"
     assert (
         av_main(
@@ -134,6 +136,8 @@ def test_cli_report_exports_and_watch_subcommand(tmp_path: Path) -> None:
                 str(html_path),
                 "--report-md",
                 str(md_path),
+                "--report-csv",
+                str(csv_path),
                 "--report-json",
                 str(json_path),
             ]
@@ -142,7 +146,17 @@ def test_cli_report_exports_and_watch_subcommand(tmp_path: Path) -> None:
     )
     assert html_path.is_file() and "<svg" in html_path.read_text(encoding="utf-8")
     assert md_path.is_file() and "## Summary Metrics" in md_path.read_text(encoding="utf-8")
+    assert csv_path.is_file() and "severity,finding_type" in csv_path.read_text(encoding="utf-8")
     assert json_path.is_file()
+
+    # Nonexistent target must fail fast with exit code 2 (not silently report clean)
+    assert av_main(["scan", "--target", str(tmp_path / "does_not_exist")]) == 2
+    assert av_main(["watch", "--target", str(tmp_path / "does_not_exist")]) == 2
+
+    # --version flag exposed on all three CLIs
+    with pytest.raises(SystemExit) as exc_info:
+        lab_parser().parse_args(["--version"])
+    assert exc_info.value.code == 0
 
     assert (
         av_main(

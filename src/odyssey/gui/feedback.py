@@ -86,6 +86,7 @@ class ToastManager:
         self.enabled = enabled
         self._container = tk.Frame(root, bg=palette.bg)
         self._active_toasts: list[tk.Frame] = []
+        self._timers: dict[tk.Frame, str] = {}
 
     def apply_palette(self, palette: ThemePalette, font_scale: float) -> None:
         self._palette = palette
@@ -161,23 +162,25 @@ class ToastManager:
         self._container.place(relx=1.0, rely=1.0, x=-18, y=-42, anchor="se")
         self._container.lift()
 
-        timer_id: list[str | None] = [None]
-
         def _schedule() -> None:
             if duration_ms > 0:
-                timer_id[0] = self._root.after(duration_ms, lambda: self._dismiss(card))
+                self._timers[card] = self._root.after(duration_ms, lambda: self._dismiss(card))
 
         def _pause(_e: tk.Event[tk.Misc]) -> None:
-            if timer_id[0] is not None:
+            tid = self._timers.pop(card, None)
+            if tid is not None:
                 with contextlib.suppress(tk.TclError):
-                    self._root.after_cancel(timer_id[0])
-                timer_id[0] = None
+                    self._root.after_cancel(tid)
 
         card.bind("<Enter>", _pause)
         card.bind("<Leave>", lambda _e: _schedule())
         _schedule()
 
     def _dismiss(self, card: tk.Frame) -> None:
+        tid = self._timers.pop(card, None)
+        if tid is not None:
+            with contextlib.suppress(tk.TclError):
+                self._root.after_cancel(tid)
         if card in self._active_toasts:
             self._active_toasts.remove(card)
         with contextlib.suppress(tk.TclError):

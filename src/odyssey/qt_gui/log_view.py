@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -38,6 +38,8 @@ class ModernLogView(QWidget):
         self._palette = palette
         self._on_export = on_export
         self._entries: list[tuple[str, str, str]] = []
+        self._row_widgets: list[QFrame] = []
+        self._empty_hint: QLabel | None = None
         self._filter = "ALL"
 
         layout = QVBoxLayout(self)
@@ -107,10 +109,59 @@ class ModernLogView(QWidget):
 
     def append_entry(self, level: str, message: str) -> None:
         stamp = datetime.now().strftime("%H:%M:%S")
-        self._entries.append((stamp, level.upper(), message))
+        lvl = level.upper()
+        self._entries.append((stamp, lvl, message))
         if len(self._entries) > 300:
             self._entries = self._entries[-300:]
-        self._render()
+        if not self._matches(lvl, message):
+            return
+        if self._empty_hint is not None:
+            self._empty_hint.hide()
+            self._rows_layout.removeWidget(self._empty_hint)
+            self._empty_hint.deleteLater()
+            self._empty_hint = None
+        row = self._build_row(stamp, lvl, message)
+        insert_idx = max(0, self._rows_layout.count() - 1)
+        self._rows_layout.insertWidget(insert_idx, row)
+        self._row_widgets.append(row)
+        while len(self._row_widgets) > 300:
+            oldest = self._row_widgets.pop(0)
+            self._rows_layout.removeWidget(oldest)
+            oldest.hide()
+            oldest.deleteLater()
+        QTimer.singleShot(0, self, self._scroll_to_bottom)
+
+    def _scroll_to_bottom(self) -> None:
+        bar = self._scroll.verticalScrollBar()
+        if bar is not None:
+            bar.setValue(bar.maximum())
+
+    def _build_row(self, stamp: str, level: str, msg: str) -> QFrame:
+        row_frame = QFrame()
+        row_frame.setStyleSheet(
+            f"QFrame {{ background-color: {self._palette.surface}; "
+            f"border-radius: 7px; border: 1px solid {self._palette.border}; }}"
+        )
+        r = QHBoxLayout(row_frame)
+        r.setContentsMargins(10, 6, 10, 6)
+        r.setSpacing(8)
+
+        ts = QLabel(stamp)
+        ts.setObjectName("MonoPill")
+        r.addWidget(ts)
+
+        lvl_col = self._level_color(level)
+        badge = QLabel(level)
+        badge.setStyleSheet(
+            f"color: {lvl_col}; border: 1px solid {lvl_col}; border-radius: 10px; "
+            f"padding: 1px 8px; font-weight: 700; font-size: 8pt;"
+        )
+        r.addWidget(badge)
+
+        text = QLabel(msg)
+        text.setWordWrap(True)
+        r.addWidget(text, 1)
+        return row_frame
 
     def clear(self) -> None:
         self._entries.clear()
@@ -141,6 +192,8 @@ class ModernLogView(QWidget):
         return p.muted
 
     def _render(self) -> None:
+        self._row_widgets.clear()
+        self._empty_hint = None
         clear_layout(self._rows_layout)
 
         matched = [(s, lvl, m) for s, lvl, m in self._entries if self._matches(lvl, m)]
@@ -148,37 +201,17 @@ class ModernLogView(QWidget):
             hint = QLabel("No activity log entries yet.")
             hint.setObjectName("Muted")
             hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._empty_hint = hint
             self._rows_layout.addWidget(hint)
             self._rows_layout.addStretch(1)
             return
 
         for stamp, level, msg in matched:
-            row_frame = QFrame()
-            row_frame.setStyleSheet(
-                f"QFrame {{ background-color: {self._palette.surface}; "
-                f"border-radius: 7px; border: 1px solid {self._palette.border}; }}"
-            )
-            r = QHBoxLayout(row_frame)
-            r.setContentsMargins(10, 6, 10, 6)
-            r.setSpacing(8)
-
-            ts = QLabel(stamp)
-            ts.setObjectName("MonoPill")
-            r.addWidget(ts)
-
-            lvl_col = self._level_color(level)
-            badge = QLabel(level)
-            badge.setStyleSheet(
-                f"color: {lvl_col}; border: 1px solid {lvl_col}; border-radius: 999px; "
-                f"padding: 1px 8px; font-weight: 700; font-size: 8pt;"
-            )
-            r.addWidget(badge)
-
-            text = QLabel(msg)
-            text.setWordWrap(True)
-            r.addWidget(text, 1)
+            row_frame = self._build_row(stamp, level, msg)
+            self._row_widgets.append(row_frame)
             self._rows_layout.addWidget(row_frame)
         self._rows_layout.addStretch(1)
+        QTimer.singleShot(0, self, self._scroll_to_bottom)
 
     def _export(self) -> None:
         if not self._entries:
@@ -189,6 +222,11 @@ class ModernLogView(QWidget):
         if not out:
             return
         lines = [f"[{s}] [{lvl}] {msg}" for s, lvl, msg in self._entries]
-        Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        try:
+            Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except OSError as exc:
+            if self._on_export is not None:
+                self._on_export(f"Export failed: {exc}")
+            return
         if self._on_export is not None:
             self._on_export(f"Exported log to {Path(out).name}")

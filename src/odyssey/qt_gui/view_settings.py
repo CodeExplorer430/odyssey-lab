@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -45,6 +46,10 @@ class _ThemeSwatchCard(QFrame):
         super().__init__(parent)
         self._pal = pal
         self._on_pick = on_pick
+        self._selected = False
+        self._active_accent = pal.accent
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(f"Theme {pal.display_name}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         box = QVBoxLayout(self)
@@ -71,17 +76,37 @@ class _ThemeSwatchCard(QFrame):
         box.addWidget(sub)
 
     def set_selected(self, selected: bool, active_accent: str) -> None:
-        border = active_accent if selected else self._pal.border
-        width = 2 if selected else 1
+        self._selected = selected
+        self._active_accent = active_accent
+        self._refresh_style()
+
+    def _refresh_style(self) -> None:
+        focused = self.hasFocus()
+        border = self._active_accent if (self._selected or focused) else self._pal.border
+        width = 2 if (self._selected or focused) else 1
         self.setStyleSheet(
             f"QFrame {{ background-color: {self._pal.surface}; "
             f"border: {width}px solid {border}; border-radius: 10px; }}"
         )
 
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        super().focusInEvent(event)
+        self._refresh_style()
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        super().focusOutEvent(event)
+        self._refresh_style()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self._on_pick(self._pal.key)
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space}:
+            self._on_pick(self._pal.key)
+            return
+        super().keyPressEvent(event)
 
 
 class SettingsView(QWidget):
@@ -96,6 +121,7 @@ class SettingsView(QWidget):
         on_preview_scale: Callable[[float], None],
         on_save: Callable[[UserPreferences], None],
         on_reset: Callable[[], None],
+        config_path: Path | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -271,7 +297,7 @@ class SettingsView(QWidget):
         reset_btn.clicked.connect(self._on_reset)
         footer.addWidget(reset_btn)
         footer.addStretch(1)
-        cfg_lbl = QLabel(f"Stored at: {default_config_path()}")
+        cfg_lbl = QLabel(f"Stored at: {config_path or default_config_path()}")
         cfg_lbl.setObjectName("Muted")
         footer.addWidget(cfg_lbl)
         body.addLayout(footer)
@@ -299,6 +325,19 @@ class SettingsView(QWidget):
         chosen = QFileDialog.getExistingDirectory(self, "Select Directory", edit.text() or ".")
         if chosen:
             edit.setText(chosen)
+
+    def sync_font_scale(self, scale: float) -> None:
+        """Synchronize the slider and chip when text scale changes via shortcut."""
+        pct = int(round(max(0.9, min(1.4, scale)) * 100))
+        self._scale_slider.blockSignals(True)
+        self._scale_slider.setValue(pct)
+        self._scale_slider.blockSignals(False)
+        self._scale_lbl.setText(f"{pct}%")
+
+    def set_reduce_motion(self, enabled: bool) -> None:
+        """Update internal toggle switches to respect Reduce Motion."""
+        for sw in (self._reduce_cb, self._toasts_cb, self._rec_cb):
+            sw.reduce_motion = enabled
 
     def load_from_prefs(self, prefs: UserPreferences) -> None:
         self._selected_theme = prefs.theme if prefs.theme in THEMES else "dark"

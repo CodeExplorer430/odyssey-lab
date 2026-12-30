@@ -74,6 +74,10 @@ def test_invalid_cipher_inputs_raise() -> None:
     with pytest.raises(ValueError, match="Unsupported cipher"):
         create_cipher("aes256")
 
+    # Malformed huge hex escape must not raise OverflowError
+    huge_hex_escape = "~999999999999999999999999999"
+    assert BaconianCipher().decrypt(huge_hex_escape) == huge_hex_escape
+
 
 def test_heuristic_detector_identifies_rot13_caesar_atbash_baconian() -> None:
     english = (

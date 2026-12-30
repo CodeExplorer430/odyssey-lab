@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import (
+    QAbstractAnimation,
     QEasingCurve,
     QParallelAnimationGroup,
     QPropertyAnimation,
@@ -31,53 +32,28 @@ from odyssey.gui.palettes import ThemePalette
 from odyssey.qt_gui.controls import StyledComboBox
 from odyssey.qt_gui.feedback import QtArcSpinner
 from odyssey.qt_gui.icons import make_icon
+from odyssey.qt_gui.nav_meta import (
+    COLLAPSED_SIDEBAR_WIDTH,
+    NAV_GROUPS,
+    SANDBOX_AWARE_VIEWS,
+    VIEW_ICONS,
+    VIEW_ORDER,
+    VIEW_SUBTITLES,
+    VIEW_TITLES,
+)
 
-NAV_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
-    (
-        "DEFENSE",
-        (
-            ("scanner", "Scanner & Monitor", "shield"),
-            ("quarantine", "Quarantine Vault", "vault"),
-        ),
-    ),
-    (
-        "LAB TOOLS",
-        (
-            ("simulator", "Simulator Studio", "flask"),
-            ("cipher_lab", "Cipher Lab", "key"),
-            ("inspector", "Inspector & Snapshots", "cpu"),
-        ),
-    ),
-    (
-        "SYSTEM",
-        (
-            ("settings", "Settings", "sliders"),
-            ("about", "About Odyssey", "info"),
-        ),
-    ),
-)
-VIEW_ORDER: tuple[str, ...] = (
-    "scanner",
-    "quarantine",
-    "simulator",
-    "cipher_lab",
-    "inspector",
-    "settings",
-    "about",
-)
-VIEW_TITLES: dict[str, str] = {k: lbl for _g, items in NAV_GROUPS for k, lbl, _i in items}
-VIEW_ICONS: dict[str, str] = {k: ic for _g, items in NAV_GROUPS for k, _lbl, ic in items}
-VIEW_SUBTITLES: dict[str, str] = {
-    "scanner": "Scan sandboxes, inspect threat findings, and monitor changes live.",
-    "quarantine": "Inspect isolated threats with SHA-256 verified restore or permanent purge.",
-    "simulator": "Run confined classical-cipher simulations with non-destructive or snapshot mode.",
-    "cipher_lab": "Encrypt, decrypt, and cryptanalyze classical ciphers with live IoC frequencies.",
-    "inspector": "Verify VM isolation, supported document formats, and pre-run SHA-256 snapshots.",
-    "settings": "Customize visual themes, accessibility scaling, sandbox paths, and lab defaults.",
-    "about": "Project origin, NTC academic attribution, safety guarantees, and shortcuts.",
-}
-SANDBOX_AWARE_VIEWS: frozenset[str] = frozenset({"scanner", "simulator", "inspector"})
-COLLAPSED_SIDEBAR_WIDTH = 68
+__all__ = [
+    "COLLAPSED_SIDEBAR_WIDTH",
+    "NAV_GROUPS",
+    "SANDBOX_AWARE_VIEWS",
+    "VIEW_ICONS",
+    "VIEW_ORDER",
+    "VIEW_SUBTITLES",
+    "VIEW_TITLES",
+    "SidebarWidget",
+    "StatusBarWidget",
+    "TopBarWidget",
+]
 
 
 class SidebarWidget(QWidget):
@@ -144,6 +120,7 @@ class SidebarWidget(QWidget):
 
         self._toggle_btn = QPushButton()
         self._toggle_btn.setObjectName("SidebarToggle")
+        self._toggle_btn.setAccessibleName("Toggle sidebar")
         self._toggle_btn.setFixedSize(30, 30)
         self._toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._toggle_btn.clicked.connect(self.toggle_collapsed)
@@ -294,7 +271,7 @@ class SidebarWidget(QWidget):
             anim.setEndValue(target_w)
             anim.setEasingCurve(QEasingCurve.Type.OutCubic)
             group.addAnimation(anim)
-        group.start()
+        group.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
         self._anim_group = group
 
     def _make_cmd(self, key: str) -> Callable[[], None]:

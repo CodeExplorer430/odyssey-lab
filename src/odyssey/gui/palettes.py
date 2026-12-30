@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 
@@ -100,9 +101,9 @@ THEMES: dict[str, ThemePalette] = {
         border="#B8B09E",
         text="#111827",
         muted="#475569",
-        accent="#876008",
+        accent="#735004",
         accent_fg="#FFFFFF",
-        secondary="#0F766E",
+        secondary="#0B5D56",
         high="#B91C1C",
         medium="#B45309",
         ok="#15803D",
@@ -122,7 +123,7 @@ THEMES: dict[str, ThemePalette] = {
         muted="#475569",
         accent="#1D4ED8",
         accent_fg="#FFFFFF",
-        secondary="#0D9488",
+        secondary="#0B6B63",
         high="#B91C1C",
         medium="#B45309",
         ok="#15803D",
@@ -147,8 +148,8 @@ THEMES: dict[str, ThemePalette] = {
         medium="#FFD700",
         ok="#00FF7F",
         input_bg="#000000",
-        selection_bg="#FFD700",
-        selection_fg="#000000",
+        selection_bg="#1F2937",
+        selection_fg="#FFFFFF",
     ),
 }
 
@@ -171,3 +172,27 @@ def contrast_ratio(color_a: str, color_b: str) -> float:
     lum_a = _relative_luminance(color_a)
     lum_b = _relative_luminance(color_b)
     return (max(lum_a, lum_b) + 0.05) / (min(lum_a, lum_b) + 0.05)
+
+
+def default_ui_font_family() -> str:
+    """Return a clean cross-platform sans-serif UI font family."""
+    if sys.platform.startswith("win"):
+        return "Segoe UI"
+    if sys.platform == "darwin":
+        return "Helvetica Neue"
+    return "DejaVu Sans"
+
+
+def default_mono_font_family() -> str:
+    """Return a clean cross-platform monospace font family."""
+    if sys.platform.startswith("win"):
+        return "Consolas"
+    if sys.platform == "darwin":
+        return "Menlo"
+    return "DejaVu Sans Mono"
+
+
+def scaled_size(base_pt: int, font_scale: float) -> int:
+    """Compute a clamped integer font size for a given scale factor."""
+    clamped = max(0.9, min(1.4, font_scale))
+    return max(8, round(base_pt * clamped))

@@ -37,6 +37,7 @@ _SAMPLE_FILES: dict[str, str] = {
         "crypto,atbash,true\n"
         "crypto,baconian,true\n"
         "crypto,substitution,true\n"
+        "crypto,vigenere,true\n"
     ),
     "hello_demo.py": (
         '"""Sample Python file for educational antivirus marker testing."""\n\n'

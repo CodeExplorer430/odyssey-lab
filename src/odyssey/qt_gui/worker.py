@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
@@ -39,52 +41,85 @@ class QtLabWorker(QObject):
         self._remediator = AntivirusRemediator(quarantine=self._quarantine, logger=self._logger)
         self._lock = threading.Lock()
         self._busy = False
+        self._shutting_down = False
         self._watcher: SandboxWatcher | None = None
+        self._watch_token = 0
 
     @property
     def quarantine(self) -> QuarantineManager:
-        return self._quarantine
+        with self._lock:
+            return self._quarantine
+
+    @property
+    def is_busy(self) -> bool:
+        with self._lock:
+            return self._busy
 
     @property
     def is_watching(self) -> bool:
-        return self._watcher is not None
+        with self._lock:
+            return self._watcher is not None
 
     def set_quarantine_dir(self, quarantine_dir: Path) -> None:
-        self._quarantine = QuarantineManager(quarantine_dir=quarantine_dir, logger=self._logger)
-        self._scanner = AntivirusScanner(quarantine_dir=quarantine_dir, logger=self._logger)
-        self._remediator = AntivirusRemediator(quarantine=self._quarantine, logger=self._logger)
+        with self._lock:
+            self._quarantine = QuarantineManager(quarantine_dir=quarantine_dir, logger=self._logger)
+            self._scanner = AntivirusScanner(quarantine_dir=quarantine_dir, logger=self._logger)
+            self._remediator = AntivirusRemediator(quarantine=self._quarantine, logger=self._logger)
+
+    def shutdown(self) -> None:
+        """Unsubscribe logger, stop active watcher, and suppress late signal emits."""
+        with self._lock:
+            self._shutting_down = True
+            watcher = self._watcher
+            self._watcher = None
+        self._logger.unsubscribe(self._on_log)
+        if watcher is not None:
+            watcher.stop()
+
+    def _safe_emit(self, signal: Any, *args: object) -> None:
+        if self._shutting_down:
+            return
+        with contextlib.suppress(RuntimeError):
+            signal.emit(*args)
 
     def _on_log(self, category: str, message: str) -> None:
-        self.log_emitted.emit(category, message)
+        self._safe_emit(self.log_emitted, category, message)
 
     def _acquire_busy(self) -> bool:
         with self._lock:
-            if self._busy:
+            if self._busy or self._shutting_down:
                 return False
             self._busy = True
-        self.busy_changed.emit(True)
+        self._safe_emit(self.busy_changed, True)
         return True
 
     def _release_busy(self) -> None:
         with self._lock:
             self._busy = False
-        self.busy_changed.emit(False)
+        self._safe_emit(self.busy_changed, False)
 
     def start_scan(self, directories: list[Path]) -> bool:
         if not self._acquire_busy():
             return False
+        with self._lock:
+            scanner = self._scanner
 
         def _run() -> None:
             try:
-                self.progress_changed.emit(15, "Resolving target directories...")
-                self.progress_changed.emit(45, "Scanning files, signatures & cipher heuristics...")
-                report = self._scanner.scan(directories)
-                self.progress_changed.emit(
-                    100, f"Scan complete — {report.threats_detected} finding(s)"
+                self._safe_emit(self.progress_changed, 15, "Resolving target directories...")
+                self._safe_emit(
+                    self.progress_changed, 45, "Scanning files, signatures & cipher heuristics..."
                 )
-                self.scan_completed.emit(report)
+                report = scanner.scan(directories)
+                self._safe_emit(
+                    self.progress_changed,
+                    100,
+                    f"Scan complete — {report.threats_detected} finding(s)",
+                )
+                self._safe_emit(self.scan_completed, report)
             except Exception as exc:
-                self.error_occurred.emit(str(exc))
+                self._safe_emit(self.progress_changed, 0, "Scan failed")
+                self._safe_emit(self.error_occurred, str(exc))
             finally:
                 self._release_busy()
 
@@ -94,21 +129,28 @@ class QtLabWorker(QObject):
     def start_recovery(self, target_dir: Path, *, quarantine_threats: bool = True) -> bool:
         if not self._acquire_busy():
             return False
+        with self._lock:
+            remediator = self._remediator
 
         def _run() -> None:
             try:
-                self.progress_changed.emit(20, "Unlocking files & verifying snapshots...")
-                self.progress_changed.emit(65, "Decrypting, disinfecting & cleaning artifacts...")
-                report = self._remediator.recover(
+                self._safe_emit(
+                    self.progress_changed, 20, "Unlocking files & verifying snapshots..."
+                )
+                self._safe_emit(
+                    self.progress_changed, 65, "Decrypting, disinfecting & cleaning artifacts..."
+                )
+                report = remediator.recover(
                     target_dir,
                     restore_snapshot=True,
                     remove_artifacts=True,
                     quarantine_threats=quarantine_threats,
                 )
-                self.progress_changed.emit(100, "Recovery complete")
-                self.recovery_completed.emit(report)
+                self._safe_emit(self.progress_changed, 100, "Recovery complete")
+                self._safe_emit(self.recovery_completed, report)
             except Exception as exc:
-                self.error_occurred.emit(str(exc))
+                self._safe_emit(self.progress_changed, 0, "Recovery failed")
+                self._safe_emit(self.error_occurred, str(exc))
             finally:
                 self._release_busy()
 
@@ -121,20 +163,21 @@ class QtLabWorker(QObject):
 
         def _run() -> None:
             try:
-                self.progress_changed.emit(15, "Checking sandbox confinement...")
+                self._safe_emit(self.progress_changed, 15, "Checking sandbox confinement...")
                 guard = (
                     SandboxGuard.initialize(config.target_dir)
                     if init_sandbox
                     else SandboxGuard(config.target_dir, require_marker=True)
                 )
-                self.progress_changed.emit(
-                    55, f"Running {config.cipher_name.upper()} simulation..."
+                self._safe_emit(
+                    self.progress_changed, 55, f"Running {config.cipher_name.upper()} simulation..."
                 )
                 report = OdysseySimulator(config, logger=self._logger).run(guard)
-                self.progress_changed.emit(100, f"Simulation {report.run_id} finished")
-                self.simulation_completed.emit(report)
+                self._safe_emit(self.progress_changed, 100, f"Simulation {report.run_id} finished")
+                self._safe_emit(self.simulation_completed, report)
             except Exception as exc:
-                self.error_occurred.emit(str(exc))
+                self._safe_emit(self.progress_changed, 0, "Simulation failed")
+                self._safe_emit(self.error_occurred, str(exc))
             finally:
                 self._release_busy()
 
@@ -142,30 +185,41 @@ class QtLabWorker(QObject):
         return True
 
     def start_watch(self, target_dir: Path, *, poll_interval: float = 0.75) -> bool:
-        if self._watcher is not None:
-            return False
-        watcher = SandboxWatcher(
-            target_dir,
-            quarantine_dir=self._quarantine.quarantine_dir,
-            poll_interval=poll_interval,
-        )
-        self._watcher = watcher
+        with self._lock:
+            if self._watcher is not None or self._shutting_down:
+                return False
+            q_dir = self._quarantine.quarantine_dir
+            watcher = SandboxWatcher(
+                target_dir,
+                quarantine_dir=q_dir,
+                poll_interval=poll_interval,
+            )
+            self._watch_token += 1
+            my_token = self._watch_token
+            self._watcher = watcher
 
         def _on_event(event: WatchEvent) -> None:
-            self.watch_event_received.emit(event)
+            self._safe_emit(self.watch_event_received, event)
 
         def _run() -> None:
             try:
                 watcher.watch(_on_event)
             except Exception as exc:
-                self.error_occurred.emit(str(exc))
+                self._safe_emit(self.error_occurred, str(exc))
             finally:
-                self._watcher = None
-                self.watch_stopped.emit()
+                should_emit = False
+                with self._lock:
+                    if self._watch_token == my_token:
+                        self._watcher = None
+                        should_emit = True
+                if should_emit:
+                    self._safe_emit(self.watch_stopped)
 
         threading.Thread(target=_run, daemon=True).start()
         return True
 
     def stop_watch(self) -> None:
-        if self._watcher is not None:
-            self._watcher.stop()
+        with self._lock:
+            watcher = self._watcher
+        if watcher is not None:
+            watcher.stop()

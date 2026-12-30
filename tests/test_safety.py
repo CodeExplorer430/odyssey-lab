@@ -65,6 +65,14 @@ def test_snapshot_manager_captures_and_restores_byte_identical_files(sandbox_dir
     assert verified == 2
     assert binary_file.read_bytes() == original_bytes
 
+    # Tampered backup must NOT overwrite clean target file
+    backup_bin = manager.base_dir / "run_test_01" / "files" / "binary_sample.bin"
+    backup_bin.write_bytes(b"TAMPERED_PAYLOAD")
+    restored2, verified2 = manager.restore_snapshot("run_test_01")
+    assert restored2 == 1
+    assert verified2 == 1
+    assert binary_file.read_bytes() == original_bytes
+
 
 def test_cross_platform_vm_detection_mocks() -> None:
     with (

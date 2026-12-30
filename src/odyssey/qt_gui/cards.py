@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -51,6 +51,7 @@ class FindingCard(QFrame):
         self._finding = finding
         self.setObjectName("FindingCard")
         self.setProperty("selected", False)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setMinimumHeight(78)
@@ -95,6 +96,7 @@ class FindingCard(QFrame):
             copy_btn.setObjectName("Ghost")
             copy_btn.setIcon(make_icon("copy", palette.muted, 14))
             copy_btn.setToolTip("Copy full SHA-256 digest")
+            copy_btn.setAccessibleName("Copy SHA-256 hash")
             copy_btn.setFixedSize(26, 26)
             sha_val = finding.file_hash
             copy_btn.clicked.connect(lambda: self.copy_hash_requested.emit(sha_val))
@@ -114,6 +116,12 @@ class FindingCard(QFrame):
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit(self._finding)
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space}:
+            self.clicked.emit(self._finding)
+            return
+        super().keyPressEvent(event)
 
 
 class FindingCardList(QWidget):

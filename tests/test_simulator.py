@@ -115,3 +115,25 @@ def test_recursive_mode_processes_nested_subfolders_and_skips_symlinks(
     assert nested_file.read_text(encoding="utf-8") == "Deep nested educational content."
     clean_scan = AntivirusScanner().scan([sandbox_dir])
     assert clean_scan.threats_detected == 0
+
+
+def test_same_stem_files_disambiguate_without_overwriting(tmp_path: Path) -> None:
+    sandbox = tmp_path / "stem_box"
+    guard = SandboxGuard.initialize(sandbox)
+    (sandbox / "notes.txt").write_text("Plain text notes", encoding="utf-8")
+    (sandbox / "notes.md").write_text("# Markdown notes", encoding="utf-8")
+
+    report = OdysseySimulator(
+        SimulationConfig(
+            target_dir=sandbox,
+            cipher_name="rot13",
+            mode=SimulationMode.NON_DESTRUCTIVE,
+            lock_duration_seconds=0.0,
+            require_consent=False,
+            allow_non_vm=True,
+        )
+    ).run(guard)
+
+    assert report.files_encrypted == 2
+    assert (sandbox / f"notes_txt{ENCRYPTED_SUFFIX}.txt").is_file()
+    assert (sandbox / f"notes_md{ENCRYPTED_SUFFIX}.txt").is_file()

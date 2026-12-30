@@ -138,6 +138,7 @@ class QuarantineCardList(QWidget):
             sha_chip.setObjectName("MonoPill")
             copy_btn = QPushButton()
             copy_btn.setObjectName("Ghost")
+            copy_btn.setAccessibleName("Copy SHA-256 hash")
             copy_btn.setIcon(make_icon("copy", self._palette.muted, 14))
             copy_btn.setToolTip("Copy full SHA-256 digest")
             copy_btn.setFixedSize(24, 24)
@@ -271,9 +272,12 @@ class QuarantineView(QWidget):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        self._quarantine.purge_item(qid)
-        self.refresh()
-        self._on_notify("Purged", f"Deleted {qid} from vault.", "info")
+        try:
+            self._quarantine.purge_item(qid)
+            self.refresh()
+            self._on_notify("Purged", f"Deleted {qid} from vault.", "info")
+        except (KeyError, OSError, ValueError) as exc:
+            self._on_notify("Purge Failed", str(exc), "error")
 
     def _purge_all(self) -> None:
         records = self._quarantine.list_records()
@@ -286,6 +290,9 @@ class QuarantineView(QWidget):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        count = self._quarantine.purge_all()
-        self.refresh()
-        self._on_notify("Vault Cleared", f"Deleted {count} item(s).", "info")
+        try:
+            count = self._quarantine.purge_all()
+            self.refresh()
+            self._on_notify("Vault Cleared", f"Deleted {count} item(s).", "info")
+        except (KeyError, OSError, ValueError) as exc:
+            self._on_notify("Purge Failed", str(exc), "error")

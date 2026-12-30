@@ -31,6 +31,14 @@ def test_all_six_themes_meet_wcag_aa_contrast_ratios() -> None:
         assert contrast_ratio(pal.muted, pal.card) >= 4.5, f"{key}: muted/card"
         assert contrast_ratio(pal.accent_fg, pal.accent) >= 4.5, f"{key}: accent_fg/accent"
         assert contrast_ratio(pal.accent, pal.surface) >= 4.5, f"{key}: accent/surface"
+        assert contrast_ratio(pal.selection_fg, pal.selection_bg) >= 4.5, (
+            f"{key}: selection_fg/selection_bg"
+        )
+        assert contrast_ratio(pal.text, pal.selection_bg) >= 4.5, f"{key}: text/selection_bg"
+        assert contrast_ratio(pal.accent, pal.selection_bg) >= 4.5, f"{key}: accent/selection_bg"
+        assert contrast_ratio(pal.secondary, pal.selection_bg) >= 4.5, (
+            f"{key}: secondary/selection_bg"
+        )
 
 
 def test_motion_manager_reduce_motion_and_easing() -> None:

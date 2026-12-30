@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import sys
-from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtGui import QCloseEvent, QIcon, QKeySequence, QResizeEvent, QShortcut
+from PySide6.QtGui import QCloseEvent, QIcon, QResizeEvent
 from PySide6.QtWidgets import (
-    QApplication,
     QFileDialog,
     QHBoxLayout,
     QMainWindow,
@@ -24,7 +21,11 @@ from odyssey.constants import APP_NAME, APP_VERSION
 from odyssey.gui.palettes import THEME_ORDER, THEMES, ThemePalette
 from odyssey.models import RecoveryReport, ScanReport, SimulationConfig, SimulationReport
 from odyssey.qt_gui.chrome import VIEW_ORDER, SidebarWidget, StatusBarWidget, TopBarWidget
-from odyssey.qt_gui.command_palette import CommandPaletteDialog, build_workbench_commands
+from odyssey.qt_gui.command_palette import (
+    CommandPaletteDialog,
+    bind_workbench_shortcuts,
+    build_workbench_commands,
+)
 from odyssey.qt_gui.feedback import FadeStackedWidget, QtToastOverlay
 from odyssey.qt_gui.stylesheet import build_qss
 from odyssey.qt_gui.view_about import AboutView
@@ -67,6 +68,7 @@ class OdysseyQtWindow(QMainWindow):
         self._theme_key = self._prefs.theme if self._prefs.theme in THEMES else "dark"
         self._font_scale = self._prefs.font_scale
         self._active_view = "scanner"
+        self._last_finding_count = 0
 
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.resize(1300, 840)
@@ -166,9 +168,7 @@ class OdysseyQtWindow(QMainWindow):
         self.scanner_view.reduce_motion = self._prefs.reduce_motion
         self.scanner_view.inspect_in_cipher_lab.connect(self._open_in_cipher_lab)
         self.quarantine_view = QuarantineView(
-            palette=self._palette,
-            quarantine=self._worker.quarantine,
-            on_notify=self._notify,
+            palette=self._palette, quarantine=self._worker.quarantine, on_notify=self._notify
         )
         self.quarantine_view.vault_changed.connect(
             lambda cnt: self.sidebar.set_badge("quarantine", cnt)
@@ -196,9 +196,9 @@ class OdysseyQtWindow(QMainWindow):
             on_preview_scale=self._set_font_scale,
             on_save=self._save_settings,
             on_reset=self._reset_settings,
+            config_path=self._config_path,
         )
         self._about_view = AboutView(palette=self._palette)
-
         self._views = {
             "scanner": self.scanner_view,
             "quarantine": self.quarantine_view,
@@ -211,28 +211,18 @@ class OdysseyQtWindow(QMainWindow):
         for key in VIEW_ORDER:
             self._stack.addWidget(self._views[key])
 
-    def _make_nav_cmd(self, key: str) -> Callable[[], None]:
-        def _cmd() -> None:
-            self.select_view(key)
-
-        return _cmd
-
     def _bind_shortcuts(self) -> None:
-        for idx, key in enumerate(VIEW_ORDER, 1):
-            QShortcut(QKeySequence(f"Ctrl+{idx}"), self).activated.connect(self._make_nav_cmd(key))
-        pairs = (
-            ("Ctrl+S", self._on_scan),
-            ("Ctrl+R", self._on_recover),
-            ("Ctrl+T", self._cycle_theme),
-            ("Ctrl+B", self.sidebar.toggle_collapsed),
-            ("Ctrl+K", self.open_command_palette),
-            ("Ctrl+=", lambda: self._set_font_scale(self._font_scale + 0.1)),
-            ("Ctrl+-", lambda: self._set_font_scale(self._font_scale - 0.1)),
-            ("Ctrl+0", lambda: self._set_font_scale(1.0)),
-            ("F1", self._make_nav_cmd("about")),
+        bind_workbench_shortcuts(
+            self,
+            select_view=self.select_view,
+            on_scan=self._on_scan,
+            on_recover=self._on_recover,
+            on_cycle_theme=self._cycle_theme,
+            on_toggle_sidebar=self.sidebar.toggle_collapsed,
+            on_open_palette=self.open_command_palette,
+            on_scale_delta=lambda d: self._set_font_scale(self._font_scale + d),
+            on_scale_reset=lambda: self._set_font_scale(1.0),
         )
-        for seq, handler in pairs:
-            QShortcut(QKeySequence(seq), self).activated.connect(handler)
 
     def open_command_palette(self) -> CommandPaletteDialog:
         cmds = build_workbench_commands(
@@ -244,9 +234,10 @@ class OdysseyQtWindow(QMainWindow):
             on_toggle_sidebar=self.sidebar.toggle_collapsed,
             on_reset_scale=lambda: self._set_font_scale(1.0),
         )
-        dlg = CommandPaletteDialog(cmds, palette=self._palette, parent=self)
+        dlg = CommandPaletteDialog(
+            cmds, palette=self._palette, font_scale=self._font_scale, parent=self
+        )
         dlg.open_centered()
-        self._palette_dlg = dlg
         return dlg
 
     def _commit_theme(self, theme_key: str) -> None:
@@ -298,7 +289,9 @@ class OdysseyQtWindow(QMainWindow):
     def _set_font_scale(self, scale: float) -> None:
         self._font_scale = round(max(0.9, min(1.4, scale)), 2)
         self._prefs.font_scale = self._font_scale
+        save_preferences(self._prefs, self._config_path)
         self.sidebar.set_font_scale(self._font_scale)
+        self.settings_view.sync_font_scale(self._font_scale)
         self.apply_theme(self._theme_key)
         self._status_bar.set_status(f"Text scale: {int(self._font_scale * 100)}%")
 
@@ -332,7 +325,7 @@ class OdysseyQtWindow(QMainWindow):
             self.inspector_view.refresh()
             self._notify("Sandbox Saved", f"Remembered {Path(chosen).name}.", "success")
 
-    def _save_settings(self, updated: UserPreferences) -> None:
+    def _save_settings(self, updated: UserPreferences, *, notify: bool = True) -> None:
         updated.recent_sandbox_dirs = list(self._prefs.recent_sandbox_dirs)
         updated.sidebar_collapsed = self._prefs.sidebar_collapsed
         updated.record_sandbox(updated.preferred_sandbox_dir)
@@ -341,12 +334,17 @@ class OdysseyQtWindow(QMainWindow):
 
         self.top_bar.set_target_text(self._prefs.preferred_sandbox_dir)
         self._refresh_recent_combo()
-        self._stack.reduce_motion = self._prefs.reduce_motion
-        self.sidebar.reduce_motion = self._prefs.reduce_motion
-        self.scanner_view.reduce_motion = self._prefs.reduce_motion
-        self.cipher_view.set_reduce_motion(self._prefs.reduce_motion)
+        rm = self._prefs.reduce_motion
+        self._stack.reduce_motion = rm
+        self.sidebar.reduce_motion = rm
+        self.scanner_view.reduce_motion = rm
+        self.cipher_view.set_reduce_motion(rm)
+        self.settings_view.set_reduce_motion(rm)
         self.toasts.enabled = self._prefs.notifications_enabled
-        self.toasts.reduce_motion = self._prefs.reduce_motion
+        self.toasts.reduce_motion = rm
+        self._status_bar.set_spinning(
+            self._worker.is_busy or self._worker.is_watching, reduce_motion=rm
+        )
         self._font_scale = self._prefs.font_scale
         self.sidebar.set_font_scale(self._font_scale)
         self.apply_theme(self._prefs.theme)
@@ -360,13 +358,14 @@ class OdysseyQtWindow(QMainWindow):
             recursive=self._prefs.recursive_default,
             view_mode=self._prefs.report_view_mode,
         )
-        self._notify("Settings Saved", "Preferences persisted for future sessions.", "success")
+        if notify:
+            self._notify("Settings Saved", "Preferences persisted for future sessions.", "success")
 
     def _reset_settings(self) -> None:
         self._prefs = UserPreferences()
-        save_preferences(self._prefs, self._config_path)
+        self.sidebar.set_collapsed(False, animate=False)
         self.settings_view.load_from_prefs(self._prefs)
-        self._save_settings(self._prefs)
+        self._save_settings(self._prefs, notify=False)
         self._notify("Settings Reset", "Restored default Odyssey preferences.", "info")
 
     def _notify(self, title: str, message: str, level: str = "info") -> None:
@@ -423,6 +422,7 @@ class OdysseyQtWindow(QMainWindow):
         )
 
     def _on_scan_done(self, report: ScanReport) -> None:
+        self._last_finding_count = report.threats_detected
         self.scanner_view.display_report(report)
         self.sidebar.set_badge("scanner", report.threats_detected, live=self._worker.is_watching)
         self.top_bar.refresh_sandbox_status()
@@ -432,6 +432,9 @@ class OdysseyQtWindow(QMainWindow):
         self._notify("Scan Complete", msg, lvl)
 
     def _on_recovery_done(self, rec: RecoveryReport) -> None:
+        self._last_finding_count = 0
+        self.scanner_view.clear_results()
+        self.sidebar.set_badge("scanner", 0, live=self._worker.is_watching)
         self.quarantine_view.refresh()
         self.top_bar.refresh_sandbox_status()
         self.inspector_view.refresh()
@@ -460,8 +463,8 @@ class OdysseyQtWindow(QMainWindow):
 
     def _on_watch_stopped(self) -> None:
         self.scanner_view.set_watching(False)
-        self.sidebar.set_badge("scanner", 0, live=False)
-        self._status_bar.set_spinning(False, reduce_motion=self._prefs.reduce_motion)
+        self.sidebar.set_badge("scanner", self._last_finding_count, live=False)
+        self._status_bar.set_spinning(self._worker.is_busy, reduce_motion=self._prefs.reduce_motion)
         self._status_bar.set_status("Ready")
 
     def resizeEvent(self, event: QResizeEvent) -> None:
@@ -470,24 +473,5 @@ class OdysseyQtWindow(QMainWindow):
             self.toasts.reposition()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        self._worker.stop_watch()
+        self._worker.shutdown()
         super().closeEvent(event)
-
-
-def launch_qt_workbench(
-    *,
-    initial_target: Path | None = None,
-    quarantine_dir: Path | None = None,
-    initial_theme: str | None = None,
-    reduce_motion: bool | None = None,
-) -> int:
-    """Create QApplication and run the native Qt 6 Odyssey Security Lab window."""
-    app = QApplication.instance() or QApplication(sys.argv)
-    win = OdysseyQtWindow(
-        initial_target=initial_target,
-        quarantine_dir=quarantine_dir,
-        initial_theme=initial_theme,
-        reduce_motion=reduce_motion,
-    )
-    win.show()
-    return int(app.exec())

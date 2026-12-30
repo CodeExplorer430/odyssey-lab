@@ -37,6 +37,10 @@ def test_scanner_deduplicates_overlapping_roots_and_resets_stats(
 
     assert r1.files_scanned == r2.files_scanned
     assert r1.threats_detected == r2.threats_detected
+    assert (
+        r1.threats_detected
+        == r1.encrypted_files_found + r1.infected_files_found + r1.artifacts_found
+    )
     assert r1.threats_detected > 0
     assert r1.document_types_scanned.get(".txt", 0) > 0
     assert r1.decrypted_payload is not None
@@ -101,9 +105,18 @@ def test_quarantine_move_restore_tamper_check_and_purge(tmp_path: Path) -> None:
     assert threat.read_text(encoding="utf-8") == "quarantine payload"
     assert quarantine.list_records() == []
 
+    # Re-quarantine and verify restore refuses silent overwrite unless overwrite=True
+    rec2 = quarantine.quarantine_file(threat, reason="overwrite check")
+    threat.write_text("fresh clean file", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        quarantine.restore_item(rec2.quarantine_id, verify_hash=True)
+    assert threat.read_text(encoding="utf-8") == "fresh clean file"
+    quarantine.restore_item(rec2.quarantine_id, verify_hash=True, overwrite=True)
+    assert threat.read_text(encoding="utf-8") == "quarantine payload"
+
     # Re-quarantine and purge
-    rec2 = quarantine.quarantine_file(threat, reason="purge test")
-    assert quarantine.purge_item(rec2.quarantine_id) is True
+    rec3 = quarantine.quarantine_file(threat, reason="purge test")
+    assert quarantine.purge_item(rec3.quarantine_id) is True
     assert quarantine.list_records() == []
 
 

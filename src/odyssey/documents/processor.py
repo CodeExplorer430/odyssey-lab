@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import re
 import xml.etree.ElementTree as ET
 import zipfile
@@ -31,13 +32,21 @@ _PYPDF = _optional_import("pypdf")
 _OPENPYXL = _optional_import("openpyxl")
 _PPTX = _optional_import("pptx")
 
+_RTF_DEST_RE = re.compile(
+    r"\{\\(?:\\*|[a-zA-Z]+)(?:fonttbl|colortbl|stylesheet|info|pict|header|footer)[^{}]*\}",
+    re.IGNORECASE,
+)
+_RTF_PAR_RE = re.compile(r"\\(?:par|line)(?![a-zA-Z]) ?")
+_RTF_TAB_RE = re.compile(r"\\tab(?![a-zA-Z]) ?")
 _RTF_HEX_RE = re.compile(r"\\'([0-9a-fA-F]{2})")
 _RTF_CTRL_RE = re.compile(r"\\[a-zA-Z]+-?\d* ?|[{}]")
 
 
 def _strip_rtf(raw: str) -> str:
     """Extract readable text from basic RTF markup without third-party dependencies."""
-    text = raw.replace("\\par", "\n").replace("\\line", "\n").replace("\\tab", "\t")
+    text = _RTF_DEST_RE.sub("", raw)
+    text = _RTF_PAR_RE.sub("\n", text)
+    text = _RTF_TAB_RE.sub("\t", text)
     text = _RTF_HEX_RE.sub(lambda m: chr(int(m.group(1), 16)), text)
     text = _RTF_CTRL_RE.sub("", text)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -121,7 +130,10 @@ class DocumentProcessor:
                 info = archive.getinfo("content.xml")
                 if info.file_size > MAX_CONTENT_SCAN_BYTES:
                     return None, f"OpenDocument content.xml exceeds size cap ({info.file_size} B)"
-                xml_bytes = archive.read(info)
+                with archive.open(info, "r") as stream:
+                    xml_bytes = stream.read(MAX_CONTENT_SCAN_BYTES + 1)
+                if len(xml_bytes) > MAX_CONTENT_SCAN_BYTES:
+                    return None, "OpenDocument content.xml decompressed stream exceeds size cap"
             root = ET.fromstring(xml_bytes)  # noqa: S314
             chunks = [seg.strip() for seg in root.itertext() if seg and seg.strip()]
             return "\n".join(chunks), None
@@ -160,8 +172,9 @@ class DocumentProcessor:
     def _extract_xlsx(self, file_path: Path) -> tuple[str | None, str | None]:
         if _OPENPYXL is None:
             return None, "openpyxl not installed"
+        workbook: Any = None
         try:
-            workbook = _OPENPYXL.load_workbook(str(file_path), data_only=True)
+            workbook = _OPENPYXL.load_workbook(str(file_path), data_only=True, read_only=True)
             lines: list[str] = []
             for sheet_name in workbook.sheetnames:
                 sheet = workbook[sheet_name]
@@ -170,10 +183,12 @@ class DocumentProcessor:
                     vals = [str(cell) for cell in row if cell is not None]
                     if vals:
                         lines.append(" | ".join(vals))
-            workbook.close()
             return "\n".join(lines), None
         except Exception as exc:
             return None, f"Error reading XLSX: {exc}"
+        finally:
+            if workbook is not None:
+                workbook.close()
 
     def _extract_pptx(self, file_path: Path) -> tuple[str | None, str | None]:
         if _PPTX is None:
@@ -198,6 +213,7 @@ class DocumentProcessor:
         encrypted_text: str,
         algorithm: str,
         output_path: Path,
+        cipher_metadata: dict[str, Any] | None = None,
     ) -> tuple[bool, str | None]:
         """Write ciphered content into a structured educational Word document."""
         if _DOCX is None:
@@ -207,6 +223,9 @@ class DocumentProcessor:
             doc.add_heading(f"Encrypted Document - {algorithm.upper()}", 0)
             doc.add_paragraph(f"<!-- {self._signature} -->")
             doc.add_paragraph(f"<!-- Encryption: {algorithm.upper()} -->")
+            if cipher_metadata is not None:
+                meta_json = json.dumps(cipher_metadata, sort_keys=True)
+                doc.add_paragraph(f"<!-- Cipher-Metadata: {meta_json} -->")
             doc.add_paragraph(f"<!-- Original: {original_name} -->")
             doc.add_paragraph(f"<!-- Timestamp: {utc_now_iso()} -->")
             doc.add_heading("Encrypted Content:", level=1)

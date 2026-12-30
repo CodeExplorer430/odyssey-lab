@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import contextlib
-import sys
 import tkinter as tk
 from tkinter import ttk
 
-from odyssey.gui.palettes import THEME_ORDER, THEMES, ThemePalette, contrast_ratio
+from odyssey.gui.palettes import (
+    THEME_ORDER,
+    THEMES,
+    ThemePalette,
+    contrast_ratio,
+    default_mono_font_family,
+    default_ui_font_family,
+    scaled_size,
+)
 
 __all__ = [
     "THEMES",
@@ -19,29 +26,6 @@ __all__ = [
     "default_ui_font_family",
     "scaled_size",
 ]
-
-
-def default_ui_font_family() -> str:
-    """Select clean cross-platform sans-serif font family."""
-    if sys.platform == "darwin":
-        return "SF Pro Text"
-    if sys.platform.startswith("win"):
-        return "Segoe UI"
-    return "DejaVu Sans"
-
-
-def default_mono_font_family() -> str:
-    """Select clean cross-platform monospace font family."""
-    if sys.platform == "darwin":
-        return "Menlo"
-    if sys.platform.startswith("win"):
-        return "Consolas"
-    return "DejaVu Sans Mono"
-
-
-def scaled_size(base_pt: int, scale: float) -> int:
-    """Scale font point size within accessible bounds."""
-    return max(8, round(base_pt * scale))
 
 
 def apply_ttk_theme(

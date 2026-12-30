@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -23,6 +23,37 @@ from PySide6.QtWidgets import (
 from odyssey.gui.palettes import THEME_ORDER, THEMES, ThemePalette
 from odyssey.qt_gui.chrome import VIEW_ICONS, VIEW_ORDER, VIEW_TITLES
 from odyssey.qt_gui.icons import make_icon
+
+
+def bind_workbench_shortcuts(
+    parent: QWidget,
+    *,
+    select_view: Callable[[str], None],
+    on_scan: Callable[[], None],
+    on_recover: Callable[[], None],
+    on_cycle_theme: Callable[[], None],
+    on_toggle_sidebar: Callable[[], None],
+    on_open_palette: Callable[[], object],
+    on_scale_delta: Callable[[float], None],
+    on_scale_reset: Callable[[], None],
+) -> None:
+    """Bind cross-platform workbench keyboard shortcuts onto the main window."""
+    for idx, key in enumerate(VIEW_ORDER, 1):
+        QShortcut(QKeySequence(f"Ctrl+{idx}"), parent).activated.connect(partial(select_view, key))
+    pairs: tuple[tuple[str, Callable[[], object]], ...] = (
+        ("Ctrl+S", on_scan),
+        ("Ctrl+R", on_recover),
+        ("Ctrl+T", on_cycle_theme),
+        ("Ctrl+B", on_toggle_sidebar),
+        ("Ctrl+K", on_open_palette),
+        ("Ctrl+=", partial(on_scale_delta, 0.1)),
+        ("Ctrl++", partial(on_scale_delta, 0.1)),
+        ("Ctrl+-", partial(on_scale_delta, -0.1)),
+        ("Ctrl+0", on_scale_reset),
+        ("F1", partial(select_view, "about")),
+    )
+    for seq, handler in pairs:
+        QShortcut(QKeySequence(seq), parent).activated.connect(handler)
 
 
 def build_workbench_commands(
@@ -93,6 +124,7 @@ class CommandPaletteDialog(QDialog):
         commands: list[CommandEntry],
         *,
         palette: ThemePalette,
+        font_scale: float = 1.0,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -100,9 +132,11 @@ class CommandPaletteDialog(QDialog):
         self._filtered: list[CommandEntry] = list(commands)
         self._palette = palette
 
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Popup)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
         self.setObjectName("CommandPalette")
-        self.setFixedSize(540, 410)
+        scale = max(1.0, font_scale)
+        self.setFixedSize(int(540 * scale), int(410 * scale))
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

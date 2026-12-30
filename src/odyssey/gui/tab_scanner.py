@@ -15,7 +15,12 @@ from odyssey.gui.report_viewer import ReadableDataViewer, ReadableLogViewer
 from odyssey.gui.theme import ThemePalette
 from odyssey.gui.widgets import MetricCard, Tooltip
 from odyssey.models import ScanReport, ThreatFinding
-from odyssey.reporting import export_html_report, export_json_report, export_markdown_report
+from odyssey.reporting import (
+    export_csv_report,
+    export_html_report,
+    export_json_report,
+    export_markdown_report,
+)
 
 
 class ScannerTab(ttk.Frame):
@@ -86,6 +91,8 @@ class ScannerTab(ttk.Frame):
         exp_html.pack(side=tk.RIGHT, padx=(4, 0))
         exp_md = ttk.Button(bar, text="Export MD", command=lambda: self._export("md"))
         exp_md.pack(side=tk.RIGHT, padx=(4, 0))
+        exp_csv = ttk.Button(bar, text="Export CSV", command=lambda: self._export("csv"))
+        exp_csv.pack(side=tk.RIGHT, padx=(4, 0))
         exp_json = ttk.Button(bar, text="Export JSON", command=lambda: self._export("json"))
         exp_json.pack(side=tk.RIGHT, padx=(4, 0))
 
@@ -290,6 +297,7 @@ class ScannerTab(ttk.Frame):
         ext_map = {
             "html": (".html", "HTML Forensic Report", "*.html"),
             "md": (".md", "Markdown Report", "*.md"),
+            "csv": (".csv", "CSV Spreadsheet", "*.csv"),
             "json": (".json", "JSON Report", "*.json"),
         }
         ext, label, pattern = ext_map[fmt]
@@ -301,12 +309,18 @@ class ScannerTab(ttk.Frame):
         if not out:
             return
         out_path = Path(out)
-        if fmt == "html":
-            export_html_report(self._last_report, out_path)
-        elif fmt == "md":
-            export_markdown_report(self._last_report, out_path)
-        else:
-            export_json_report(self._last_report, out_path)
+        try:
+            if fmt == "html":
+                export_html_report(self._last_report, out_path)
+            elif fmt == "md":
+                export_markdown_report(self._last_report, out_path)
+            elif fmt == "csv":
+                export_csv_report(self._last_report, out_path)
+            else:
+                export_json_report(self._last_report, out_path)
+        except OSError as exc:
+            self._on_notify("Export Failed", str(exc), "error")
+            return
         self._on_notify(
             "Report Exported", f"Saved {fmt.upper()} report to {out_path.name}", "success"
         )

@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import (
+    QAbstractAnimation,
+    QEasingCurve,
+    QPropertyAnimation,
+    QRectF,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+)
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QFrame,
@@ -143,7 +151,7 @@ class AnimatedMetricCard(QFrame):
         anim.setEndValue(target)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.valueChanged.connect(lambda v: self._num.setText(str(int(v))))
-        anim.start()
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
         self._anim = anim
         self._value = target
 
@@ -155,10 +163,17 @@ class FadeStackedWidget(QStackedWidget):
         super().__init__(parent)
         self.reduce_motion = False
         self._anim: QPropertyAnimation | None = None
+        self._anim_widget: QWidget | None = None
 
     def set_current_smooth(self, widget: QWidget) -> None:
         if self.currentWidget() is widget:
             return
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim = None
+        if self._anim_widget is not None:
+            self._anim_widget.setGraphicsEffect(cast(Any, None))
+            self._anim_widget = None
         self.setCurrentWidget(widget)
         if self.reduce_motion:
             return
@@ -169,9 +184,17 @@ class FadeStackedWidget(QStackedWidget):
         anim.setStartValue(0.25)
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim.finished.connect(lambda: widget.setGraphicsEffect(cast(Any, None)))
-        anim.start()
+
+        def _cleanup() -> None:
+            if self._anim_widget is widget:
+                widget.setGraphicsEffect(cast(Any, None))
+                self._anim_widget = None
+                self._anim = None
+
+        anim.finished.connect(_cleanup)
+        self._anim_widget = widget
         self._anim = anim
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
 
 class QtToastOverlay(QWidget):
@@ -214,7 +237,9 @@ class QtToastOverlay(QWidget):
             card.setMinimumHeight(ch)
             total_h += ch + (spacing if idx > 0 else 0)
         h = max(total_h + 6, 48)
-        self.setGeometry(parent.width() - w - 20, parent.height() - h - 48, w, h)
+        status_bar = parent.findChild(QWidget, "StatusBar")
+        bottom_margin = (status_bar.height() + 12) if status_bar is not None else 48
+        self.setGeometry(parent.width() - w - 20, parent.height() - h - bottom_margin, w, h)
         self.raise_()
 
     def show_toast(
@@ -277,6 +302,7 @@ class QtToastOverlay(QWidget):
 
         close_btn = QPushButton()
         close_btn.setObjectName("Ghost")
+        close_btn.setAccessibleName("Dismiss notification")
         close_btn.setIcon(make_icon("close", pal.muted, 14))
         close_btn.setFixedSize(24, 24)
         close_btn.clicked.connect(lambda: self._remove_card(card))
@@ -296,10 +322,10 @@ class QtToastOverlay(QWidget):
             anim.setEndValue(1.0)
             anim.setEasingCurve(QEasingCurve.Type.OutCubic)
             anim.finished.connect(lambda: card.setGraphicsEffect(cast(Any, None)))
-            anim.start()
+            anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
         if duration_ms > 0:
-            QTimer.singleShot(duration_ms, lambda: self._remove_card(card))
+            QTimer.singleShot(duration_ms, card, lambda: self._remove_card(card))
 
     def _remove_card(self, card: QFrame) -> None:
         if card not in self._cards:
@@ -312,4 +338,4 @@ class QtToastOverlay(QWidget):
         if not self._cards:
             self.hide()
         else:
-            QTimer.singleShot(0, self.reposition)
+            QTimer.singleShot(0, self, self.reposition)

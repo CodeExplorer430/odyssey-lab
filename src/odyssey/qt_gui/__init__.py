@@ -2,14 +2,30 @@
 
 from __future__ import annotations
 
-__all__ = ["is_qt_available"]
+import sys
+from pathlib import Path
+
+__all__ = ["launch_qt_workbench"]
 
 
-def is_qt_available() -> bool:
-    """Return True when PySide6 QtWidgets can be imported cleanly."""
-    try:
-        from PySide6 import QtWidgets  # noqa: F401
+def launch_qt_workbench(
+    *,
+    initial_target: Path | None = None,
+    quarantine_dir: Path | None = None,
+    initial_theme: str | None = None,
+    reduce_motion: bool | None = None,
+) -> int:
+    """Create QApplication and run the native Qt 6 Odyssey Security Lab window."""
+    from PySide6.QtWidgets import QApplication
 
-        return True
-    except ImportError:
-        return False
+    from odyssey.qt_gui.window import OdysseyQtWindow
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    win = OdysseyQtWindow(
+        initial_target=initial_target,
+        quarantine_dir=quarantine_dir,
+        initial_theme=initial_theme,
+        reduce_motion=reduce_motion,
+    )
+    win.show()
+    return int(app.exec())

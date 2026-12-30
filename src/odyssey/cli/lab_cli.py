@@ -8,7 +8,7 @@ from pathlib import Path
 
 from odyssey.cli.av_cli import _launch_gui
 from odyssey.constants import APP_NAME, APP_VERSION
-from odyssey.gui.theme import THEME_ORDER
+from odyssey.gui.palettes import THEME_ORDER
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -16,6 +16,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="odyssey-lab",
         description=f"{APP_NAME} v{APP_VERSION} — Unified Cybersecurity Workbench.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {APP_VERSION}",
     )
     parser.add_argument(
         "--target",

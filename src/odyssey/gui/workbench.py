@@ -218,15 +218,26 @@ class OdysseyWorkbenchGUI:
         return _cmd
 
     def _bind_shortcuts(self) -> None:
-        for idx, view_key in enumerate(VIEW_ORDER, 1):
-            self._root.bind(f"<Control-Key-{idx}>", self._make_shortcut_nav(view_key))
-        self._root.bind("<Control-s>", lambda _e: self._on_scan())
-        self._root.bind("<Control-r>", lambda _e: self._on_recover())
-        self._root.bind("<Control-t>", lambda _e: self._cycle_theme())
-        self._root.bind("<Control-equal>", lambda _e: self._set_font_scale(self._font_scale + 0.1))
-        self._root.bind("<Control-plus>", lambda _e: self._set_font_scale(self._font_scale + 0.1))
-        self._root.bind("<Control-minus>", lambda _e: self._set_font_scale(self._font_scale - 0.1))
-        self._root.bind("<Control-0>", lambda _e: self._set_font_scale(1.0))
+        def _wrap(cb: Callable[[], None]) -> Callable[[tk.Event[tk.Misc]], None]:
+            return lambda _e: cb()
+
+        mods = ("Control", "Command") if sys.platform == "darwin" else ("Control",)
+        for mod in mods:
+            for idx, view_key in enumerate(VIEW_ORDER, 1):
+                self._root.bind(f"<{mod}-Key-{idx}>", self._make_shortcut_nav(view_key))
+            for key, fn in (
+                ("s", self._on_scan),
+                ("S", self._on_scan),
+                ("r", self._on_recover),
+                ("R", self._on_recover),
+                ("t", self._cycle_theme),
+                ("T", self._cycle_theme),
+                ("equal", lambda: self._set_font_scale(self._font_scale + 0.1)),
+                ("plus", lambda: self._set_font_scale(self._font_scale + 0.1)),
+                ("minus", lambda: self._set_font_scale(self._font_scale - 0.1)),
+                ("0", lambda: self._set_font_scale(1.0)),
+            ):
+                self._root.bind(f"<{mod}-{key}>", _wrap(fn))
         self._root.bind("<F1>", self._make_shortcut_nav("about"))
 
     def select_view(self, view_key: str) -> None:
@@ -302,11 +313,13 @@ class OdysseyWorkbenchGUI:
     def _set_font_scale(self, scale: float) -> None:
         self._font_scale = round(max(0.9, min(1.4, scale)), 2)
         self._prefs.font_scale = self._font_scale
+        save_preferences(self._prefs, self._config_path)
         self.set_theme(self._theme_key)
         self._status_bar.set_status(f"Text scale: {int(self._font_scale * 100)}%")
 
-    def _save_settings(self, updated: UserPreferences) -> None:
+    def _save_settings(self, updated: UserPreferences, *, notify: bool = True) -> None:
         updated.recent_sandbox_dirs = list(self._prefs.recent_sandbox_dirs)
+        updated.sidebar_collapsed = self._prefs.sidebar_collapsed
         updated.record_sandbox(updated.preferred_sandbox_dir)
         self._prefs = updated
         save_preferences(self._prefs, self._config_path)
@@ -320,6 +333,10 @@ class OdysseyWorkbenchGUI:
         )
         self._motion.reduce_motion = self._prefs.reduce_motion
         self._toasts.enabled = self._prefs.notifications_enabled
+        self._status_bar.set_active(
+            self._controller.is_busy or self._controller.is_watching,
+            reduce_motion=self._motion.reduce_motion,
+        )
         self._font_scale = self._prefs.font_scale
         self.set_theme(self._prefs.theme)
 
@@ -332,13 +349,13 @@ class OdysseyWorkbenchGUI:
             recursive=self._prefs.recursive_default,
             view_mode=self._prefs.report_view_mode,
         )
-        self._notify("Settings Saved", "Preferences persisted for future sessions.", "success")
+        if notify:
+            self._notify("Settings Saved", "Preferences persisted for future sessions.", "success")
 
     def _reset_settings(self) -> None:
         self._prefs = UserPreferences()
-        save_preferences(self._prefs, self._config_path)
         self._settings_view.load_from_prefs(self._prefs)
-        self._save_settings(self._prefs)
+        self._save_settings(self._prefs, notify=False)
         self._notify("Settings Reset", "Restored default Odyssey preferences.", "info")
 
     def _notify(self, title: str, message: str, level: str = "info") -> None:

@@ -27,4 +27,4 @@ defense-deck:
 	$(PYTHON) scripts/build_defense_deck.py
 
 clean:
-	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage dist build *.egg-info
+	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage dist build *.egg-info src/*.egg-info

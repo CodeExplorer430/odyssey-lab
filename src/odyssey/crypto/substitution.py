@@ -34,14 +34,10 @@ class SubstitutionCipher(Cipher):
     def __init__(self, key: str = DEFAULT_SUBSTITUTION_KEYWORD) -> None:
         self._key = key
         self._cipher_alphabet = build_keyed_alphabet(key)
-        self._encrypt_map: dict[str, str] = {}
-        self._decrypt_map: dict[str, str] = {}
-
-        for plain_ch, cipher_ch in zip(_ALPHABET, self._cipher_alphabet, strict=True):
-            self._encrypt_map[plain_ch] = cipher_ch
-            self._encrypt_map[plain_ch.lower()] = cipher_ch.lower()
-            self._decrypt_map[cipher_ch] = plain_ch
-            self._decrypt_map[cipher_ch.lower()] = plain_ch.lower()
+        plain = _ALPHABET + _ALPHABET.lower()
+        cipher = self._cipher_alphabet + self._cipher_alphabet.lower()
+        self._enc_table = str.maketrans(plain, cipher)
+        self._dec_table = str.maketrans(cipher, plain)
 
     @property
     def name(self) -> str:
@@ -58,10 +54,10 @@ class SubstitutionCipher(Cipher):
         return self._cipher_alphabet
 
     def encrypt(self, plaintext: str) -> str:
-        return "".join(self._encrypt_map.get(ch, ch) for ch in plaintext)
+        return plaintext.translate(self._enc_table)
 
     def decrypt(self, ciphertext: str) -> str:
-        return "".join(self._decrypt_map.get(ch, ch) for ch in ciphertext)
+        return ciphertext.translate(self._dec_table)
 
     def metadata(self) -> dict[str, Any]:
         return {

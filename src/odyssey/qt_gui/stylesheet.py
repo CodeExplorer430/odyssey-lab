@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from odyssey.gui.palettes import ThemePalette
-from odyssey.gui.theme import default_mono_font_family, default_ui_font_family, scaled_size
+from odyssey.gui.palettes import (
+    ThemePalette,
+    default_mono_font_family,
+    default_ui_font_family,
+    scaled_size,
+)
 
 
 def build_qss(palette: ThemePalette, font_scale: float = 1.0) -> str:
@@ -64,9 +68,10 @@ def build_qss(palette: ThemePalette, font_scale: float = 1.0) -> str:
         border: 1px solid {p.border};
         border-radius: 11px;
     }}
-    QFrame#FindingCard:hover, QFrame#QuarantineCard:hover {{
+    QFrame#FindingCard:hover, QFrame#QuarantineCard:hover, QFrame#FindingCard:focus {{
         background-color: {p.card};
         border: 1px solid {p.accent};
+        outline: none;
     }}
     QFrame#FindingCard[selected="true"] {{
         background-color: {p.selection_bg};
