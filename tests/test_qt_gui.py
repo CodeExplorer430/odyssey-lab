@@ -593,3 +593,89 @@ def test_qt_v413_watch_restart_tree_parent_filter_unicode_shift_and_utc_ts(
         assert win.simulator_view._validate_inline() is False
     finally:
         win.close()
+
+
+def test_qt_v420_pagination_cancel_and_non_vm_confirmation(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    """Verify v4.2.0 card pagination, StatusBar Cancel button, and Simulator non-VM guard."""
+    from odyssey.models import EnvironmentStatus, QuarantineRecord, ThreatFinding, ThreatSeverity
+    from odyssey.qt_gui.cards import FindingCardList
+    from odyssey.qt_gui.chrome import StatusBarWidget
+    from odyssey.qt_gui.view_simulator import SimulatorView
+
+    # 1. FindingCardList paginates 130 findings to 100 initially, then expands via show_more
+    flist = FindingCardList(palette=THEMES["dark"])
+    findings = [
+        ThreatFinding(
+            finding_type="encrypted_file",
+            file_path=f"/tmp/item_{i}.txt",
+            severity=ThreatSeverity.HIGH,
+            description=f"Item {i}",
+        )
+        for i in range(130)
+    ]
+    flist.set_findings(findings)
+    assert flist.visible_count() == 100
+    flist.show_more(show_all=False)
+    assert flist.visible_count() == 130
+    flist.close()
+
+    # 2. QuarantineCardList paginates 125 records cleanly
+    qlist = QuarantineCardList(palette=THEMES["dark"])
+    recs = [
+        QuarantineRecord(
+            quarantine_id=f"q_{i}",
+            original_path=f"/tmp/q_{i}.txt",
+            quarantined_path=f"/tmp/vault/q_{i}.quar",
+            quarantined_at="2026-12-31T00:00:00+00:00",
+            reason="Test",
+            sha256="a" * 64,
+            file_size=12,
+        )
+        for i in range(125)
+    ]
+    qlist.set_records(recs)
+    assert qlist.visible_count() == 100
+    qlist.show_more(show_all=True)
+    assert qlist.visible_count() == 125
+    qlist.close()
+
+    # 3. StatusBarWidget Cancel button toggles visibility and emits cancel_requested
+    sb = StatusBarWidget(THEMES["dark"])
+    cancelled: list[bool] = []
+    sb.cancel_requested.connect(lambda: cancelled.append(True))
+    assert sb._cancel_btn.isHidden() is True
+    sb.set_cancellable(True)
+    assert sb._cancel_btn.isHidden() is False
+    sb._cancel_btn.click()
+    assert cancelled == [True]
+    sb.set_cancellable(False)
+    assert sb._cancel_btn.isHidden() is True
+    sb.close()
+
+    # 4. SimulatorView invokes confirm_non_vm hook when not in a virtualized environment
+    sandbox = tmp_path / "non_vm_box"
+    sandbox.mkdir()
+    runs: list[SimulationConfig] = []
+    decisions = iter([False, True])
+    sim_view = SimulatorView(
+        palette=THEMES["dark"],
+        default_cipher="rot13",
+        default_mode="non-destructive",
+        default_recursive=False,
+        default_view_mode="summary",
+        get_target=lambda: sandbox,
+        on_run=lambda cfg, _init: runs.append(cfg),
+        on_notify=lambda _t, _m, _l: None,
+        confirm_non_vm=lambda _env: next(decisions),
+    )
+    sim_view._cached_env = EnvironmentStatus(
+        os_name="Linux", platform_summary="Host", is_virtualized=False
+    )
+    sim_view._consent_cb.setChecked(True)
+    sim_view._trigger_run()
+    assert len(runs) == 0  # Declined first
+    sim_view._trigger_run()
+    assert len(runs) == 1  # Confirmed second
+    sim_view.close()

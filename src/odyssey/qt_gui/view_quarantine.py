@@ -42,6 +42,7 @@ def format_quarantine_timestamp(raw: str) -> str:
 class QuarantineCardList(QWidget):
     """Modern card list for quarantined items with inline Restore and Purge buttons."""
 
+    PAGE_SIZE = 100
     restore_requested = Signal(str)
     purge_requested = Signal(str)
     copy_hash_requested = Signal(str)
@@ -50,6 +51,8 @@ class QuarantineCardList(QWidget):
         super().__init__(parent)
         self._palette = palette
         self._records: list[QuarantineRecord] = []
+        self._visible_limit = self.PAGE_SIZE
+        self._rendered_count = 0
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -63,7 +66,7 @@ class QuarantineCardList(QWidget):
         self._search = QLineEdit()
         self._search.setPlaceholderText("Filter quarantined files by name, reason, or SHA-256...")
         self._search.setClearButtonEnabled(True)
-        self._search.textChanged.connect(lambda _t: self._search_timer.start())
+        self._search.textChanged.connect(lambda _t: self._reset_and_schedule())
         layout.addWidget(self._search)
 
         self._scroll = QScrollArea()
@@ -78,12 +81,27 @@ class QuarantineCardList(QWidget):
 
         self._render()
 
+    def _reset_and_schedule(self) -> None:
+        self._visible_limit = self.PAGE_SIZE
+        self._search_timer.start()
+
+    def visible_count(self) -> int:
+        return self._rendered_count
+
+    def show_more(self, *, show_all: bool = False) -> None:
+        """Expand rendered quarantine cards incrementally."""
+        self._visible_limit = (
+            len(self._records) if show_all else (self._visible_limit + self.PAGE_SIZE)
+        )
+        self._render()
+
     def set_palette(self, palette: ThemePalette) -> None:
         self._palette = palette
         self._render()
 
     def set_records(self, records: list[QuarantineRecord]) -> None:
         self._records = list(records)
+        self._visible_limit = self.PAGE_SIZE
         self._render()
 
     def _render(self) -> None:
@@ -102,6 +120,7 @@ class QuarantineCardList(QWidget):
             ]
 
             if not shown:
+                self._rendered_count = 0
                 empty = QFrame()
                 empty.setObjectName("EmptyCard")
                 empty.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
@@ -128,7 +147,9 @@ class QuarantineCardList(QWidget):
                 self._cards_layout.addStretch(1)
                 return
 
-            for rec in shown:
+            visible_recs = shown[: self._visible_limit]
+            self._rendered_count = len(visible_recs)
+            for rec in visible_recs:
                 card = QFrame()
                 card.setObjectName("QuarantineCard")
                 card.setMinimumHeight(74)
@@ -185,6 +206,25 @@ class QuarantineCardList(QWidget):
                 row.addWidget(purge_btn)
 
                 self._cards_layout.addWidget(card)
+            remaining = len(shown) - len(visible_recs)
+            if remaining > 0:
+                more_bar = QFrame()
+                more_bar.setObjectName("Card")
+                m_row = QHBoxLayout(more_bar)
+                m_row.setContentsMargins(12, 8, 12, 8)
+                m_row.setSpacing(8)
+                m_lbl = QLabel(f"Showing {len(visible_recs)} of {len(shown)} items")
+                m_lbl.setObjectName("Muted")
+                m_row.addWidget(m_lbl, 1)
+                m_btn = QPushButton(f"Show {min(self.PAGE_SIZE, remaining)} More")
+                m_btn.setObjectName("CompactBtn")
+                m_btn.clicked.connect(lambda: self.show_more(show_all=False))
+                m_row.addWidget(m_btn)
+                a_btn = QPushButton("Show All")
+                a_btn.setObjectName("CompactBtn")
+                a_btn.clicked.connect(lambda: self.show_more(show_all=True))
+                m_row.addWidget(a_btn)
+                self._cards_layout.addWidget(more_bar)
             self._cards_layout.addStretch(1)
         finally:
             self._container.setUpdatesEnabled(True)

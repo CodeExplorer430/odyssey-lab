@@ -137,3 +137,35 @@ def test_same_stem_files_disambiguate_without_overwriting(tmp_path: Path) -> Non
     assert report.files_encrypted == 2
     assert (sandbox / f"notes_txt{ENCRYPTED_SUFFIX}.txt").is_file()
     assert (sandbox / f"notes_md{ENCRYPTED_SUFFIX}.txt").is_file()
+
+
+def test_simulator_streaming_progress_and_safe_cancellation(tmp_path: Path) -> None:
+    import threading
+
+    sandbox = tmp_path / "sim_cancel_box"
+    guard = SandboxGuard.initialize(sandbox)
+    for idx in range(4):
+        (sandbox / f"file_{idx}.txt").write_text(f"Sample text {idx}", encoding="utf-8")
+
+    progress: list[int] = []
+    cancel_ev = threading.Event()
+
+    def _on_progress(pct: int, _msg: str) -> None:
+        progress.append(pct)
+        if pct >= 30:
+            cancel_ev.set()
+
+    report = OdysseySimulator(
+        SimulationConfig(
+            target_dir=sandbox,
+            cipher_name="rot13",
+            mode=SimulationMode.NON_DESTRUCTIVE,
+            lock_duration_seconds=0.0,
+            require_consent=False,
+            allow_non_vm=True,
+        )
+    ).run(guard, progress_cb=_on_progress, cancel_event=cancel_ev)
+
+    assert report.cancelled is True
+    assert progress and progress[0] >= 10
+    assert not any(p.name.startswith(LOCKED_PREFIX) for p in sandbox.iterdir())

@@ -316,3 +316,68 @@ def test_remediator_blocks_symlink_recovered_output_and_unlock_and_purge_all(
     assert outside.read_text(encoding="utf-8") == "DO_NOT_OVERWRITE"
     assert enc.exists()  # Preserved because recovery write was blocked
     assert len(rep.errors) >= 2
+
+
+def test_scanner_remediator_progress_cancellation_and_scandir_watcher(tmp_path: Path) -> None:
+    import threading
+
+    from odyssey.antivirus.watcher import SandboxWatcher
+    from odyssey.models import SimulationConfig, SimulationMode
+    from odyssey.safety.sandbox import SandboxGuard
+    from odyssey.simulator import OdysseySimulator
+
+    sandbox = tmp_path / "cancel_box"
+    guard = SandboxGuard.initialize(sandbox)
+    for idx in range(5):
+        (sandbox / f"doc_{idx}.txt").write_text(f"Academic document {idx}\n", encoding="utf-8")
+
+    # 1. Scanner streams monotonic progress and stops cleanly on cancel_event
+    scanner = AntivirusScanner(quarantine_dir=tmp_path / "q")
+    progress_seen: list[int] = []
+    full_report = scanner.scan([sandbox], progress_cb=lambda p, _m: progress_seen.append(p))
+    assert full_report.cancelled is False
+    assert full_report.files_scanned == 5
+    assert progress_seen and progress_seen == sorted(progress_seen)
+
+    cancel_ev = threading.Event()
+
+    def _cancel_after_first(pct: int, _msg: str) -> None:
+        if pct >= 10:
+            cancel_ev.set()
+
+    cancelled_scan = scanner.scan(
+        [sandbox], progress_cb=_cancel_after_first, cancel_event=cancel_ev
+    )
+    assert cancelled_scan.cancelled is True
+    assert cancelled_scan.files_scanned < 5
+
+    # 2. Single-walk remediator supports streaming progress and safe post-snapshot cancel
+    OdysseySimulator(
+        SimulationConfig(
+            target_dir=sandbox,
+            cipher_name="rot13",
+            mode=SimulationMode.REVERSIBLE_REPLACE,
+            lock_duration_seconds=0.0,
+            require_consent=False,
+            allow_non_vm=True,
+        )
+    ).run(guard)
+    rec_cancel = threading.Event()
+    rec_cancel.set()
+    rec_rep = AntivirusRemediator(quarantine=QuarantineManager(tmp_path / "q")).recover(
+        sandbox, cancel_event=rec_cancel
+    )
+    # Unlock + snapshot restore still ran before cancelling at the safe boundary
+    assert rec_rep.cancelled is True
+    assert rec_rep.snapshot_files_restored == 5
+
+    # 3. os.scandir-based SandboxWatcher detects create/modify/delete cleanly
+    watcher = SandboxWatcher(sandbox, quarantine_dir=tmp_path / "q")
+    assert watcher.seed_baseline() >= 5
+    new_file = sandbox / "watch_new.txt"
+    new_file.write_text("fresh content", encoding="utf-8")
+    created_events = watcher.poll_once()
+    assert any(e.event_type == "created" and "watch_new.txt" in e.file_path for e in created_events)
+    new_file.unlink()
+    deleted_events = watcher.poll_once()
+    assert any(e.event_type == "deleted" and "watch_new.txt" in e.file_path for e in deleted_events)

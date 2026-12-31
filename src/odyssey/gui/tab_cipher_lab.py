@@ -197,3 +197,11 @@ class CipherLabTab(ttk.Frame):
     def _auto_detect(self) -> None:
         sample = self._output_text.get_content() or self._input_text.get_content()
         self._refresh_analysis(sample)
+
+    def load_ciphertext(self, ciphertext: str, source_name: str = "") -> None:
+        """Load ciphertext from Scanner & Monitor and run live IoC cryptanalysis."""
+        self._output_text.set_content(ciphertext)
+        self._input_text.set_content("")
+        self._refresh_analysis(ciphertext)
+        if source_name:
+            self._on_notify("Loaded Ciphertext", f"Inspecting {source_name} in Cipher Lab.", "info")

@@ -27,6 +27,7 @@ def slides_1_to_5(
     arch_svg: str,
     flow_svg: str,
     shot_light: str,
+    test_count: int = 80,
 ) -> str:
     """Return slides 1 through 5 (Title, Overview, Safety, Architecture, Simulator)."""
     esc = html.escape
@@ -97,7 +98,7 @@ def slides_1_to_5(
         <tr><td>Strict virtualized containment</td>
           <td><code>SandboxGuard</code>, cross-OS VM probe, mandatory SHA-256 snapshots,
             RA 10175 scope.</td>
-          <td>75 automated tests</td></tr>
+          <td>{test_count} automated tests</td></tr>
       </tbody>
     </table>
   </div>

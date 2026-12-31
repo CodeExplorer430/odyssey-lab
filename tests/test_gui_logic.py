@@ -152,6 +152,49 @@ def test_gui_controller_error_reset_and_quarantine_update(tmp_path: Path) -> Non
     controller.shutdown()
 
 
+def test_tk_sandbox_status_classifier_cancel_and_verify_hygiene(tmp_path: Path) -> None:
+    import importlib.util
+
+    from odyssey.gui.chrome import classify_sandbox_status
+    from odyssey.safety.sandbox import SandboxGuard
+
+    # 1. Sandbox Guard status classifier transitions
+    missing = tmp_path / "nope"
+    assert classify_sandbox_status(str(missing)) == ("Missing", "high")
+    missing.mkdir()
+    assert classify_sandbox_status(str(missing)) == ("Unmarked", "medium")
+    SandboxGuard.initialize(missing)
+    assert classify_sandbox_status(str(missing)) == ("Protected", "ok")
+
+    # 2. GuiController.cancel_active returns False when idle
+    ctrl = GuiController(quarantine_dir=tmp_path / "q_cancel")
+    assert ctrl.cancel_active() is False
+    ctrl.shutdown()
+
+    # 3. scripts/verify.py line-ending and HTML img link validators detect violations cleanly
+    verify_path = Path(__file__).resolve().parent.parent / "scripts" / "verify.py"
+    spec = importlib.util.spec_from_file_location("odyssey_verify_mod", verify_path)
+    assert spec is not None and spec.loader is not None
+    verify_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verify_mod)
+
+    fake_repo = tmp_path / "fake_repo"
+    (fake_repo / "src").mkdir(parents=True)
+    (fake_repo / "tests").mkdir()
+    (fake_repo / "scripts").mkdir()
+    (fake_repo / "docs").mkdir()
+    (fake_repo / "packaging" / "launchers").mkdir(parents=True)
+    (fake_repo / "README.md").write_bytes(b'<img src="docs/missing.png" />\n')
+    (fake_repo / "src" / "bad_eol.py").write_bytes(b"x = 1\r\n")
+    (fake_repo / "packaging" / "launchers" / "bad.bat").write_bytes(b"@echo off\n")
+
+    link_errs = verify_mod.check_markdown_links(fake_repo)
+    assert any("docs/missing.png" in err for err in link_errs)
+    eol_errs = verify_mod.check_line_endings(fake_repo)
+    assert any("bad_eol.py" in err for err in eol_errs)
+    assert any("bad.bat" in err for err in eol_errs)
+
+
 def _wait_until(
     controller: GuiController, target_kind: str, timeout: float = 5.0
 ) -> list[GuiEvent]:

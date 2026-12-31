@@ -42,6 +42,7 @@ class QtLabWorker(QObject):
         self._lock = threading.Lock()
         self._busy = False
         self._shutting_down = False
+        self._cancel_event = threading.Event()
         self._watcher: SandboxWatcher | None = None
         self._watch_token = 0
 
@@ -66,10 +67,20 @@ class QtLabWorker(QObject):
             self._scanner = AntivirusScanner(quarantine_dir=quarantine_dir, logger=self._logger)
             self._remediator = AntivirusRemediator(quarantine=self._quarantine, logger=self._logger)
 
+    def cancel_active(self) -> bool:
+        """Request cooperative cancellation of the currently running background job."""
+        with self._lock:
+            if not self._busy:
+                return False
+            self._cancel_event.set()
+        self._safe_emit(self.progress_changed, 99, "Cancelling at next safe boundary...")
+        return True
+
     def shutdown(self) -> None:
-        """Unsubscribe logger, stop active watcher, and suppress late signal emits."""
+        """Unsubscribe logger, cancel active job, stop watcher, and suppress late emits."""
         with self._lock:
             self._shutting_down = True
+            self._cancel_event.set()
             self._watch_token += 1
             watcher = self._watcher
             self._watcher = None
@@ -86,13 +97,18 @@ class QtLabWorker(QObject):
     def _on_log(self, category: str, message: str) -> None:
         self._safe_emit(self.log_emitted, category, message)
 
-    def _acquire_busy(self) -> bool:
+    def _emit_progress(self, pct: int, message: str) -> None:
+        self._safe_emit(self.progress_changed, max(0, min(100, pct)), message)
+
+    def _acquire_busy(self) -> threading.Event | None:
         with self._lock:
             if self._busy or self._shutting_down:
-                return False
+                return None
             self._busy = True
+            cancel_ev = threading.Event()
+            self._cancel_event = cancel_ev
         self._safe_emit(self.busy_changed, True)
-        return True
+        return cancel_ev
 
     def _release_busy(self) -> None:
         with self._lock:
@@ -100,26 +116,29 @@ class QtLabWorker(QObject):
         self._safe_emit(self.busy_changed, False)
 
     def start_scan(self, directories: list[Path]) -> bool:
-        if not self._acquire_busy():
+        cancel_ev = self._acquire_busy()
+        if cancel_ev is None:
             return False
         with self._lock:
             scanner = self._scanner
 
         def _run() -> None:
             try:
-                self._safe_emit(self.progress_changed, 15, "Resolving target directories...")
-                self._safe_emit(
-                    self.progress_changed, 45, "Scanning files, signatures & cipher heuristics..."
+                self._emit_progress(5, "Resolving target directories...")
+                report = scanner.scan(
+                    directories,
+                    progress_cb=self._emit_progress,
+                    cancel_event=cancel_ev,
                 )
-                report = scanner.scan(directories)
-                self._safe_emit(
-                    self.progress_changed,
-                    100,
-                    f"Scan complete — {report.threats_detected} finding(s)",
+                status = (
+                    f"Scan cancelled after {report.files_scanned} file(s)"
+                    if report.cancelled
+                    else f"Scan complete — {report.threats_detected} finding(s)"
                 )
+                self._emit_progress(100, status)
                 self._safe_emit(self.scan_completed, report)
             except Exception as exc:
-                self._safe_emit(self.progress_changed, 0, "Scan failed")
+                self._emit_progress(0, "Scan failed")
                 self._safe_emit(self.error_occurred, str(exc))
             finally:
                 self._release_busy()
@@ -128,29 +147,28 @@ class QtLabWorker(QObject):
         return True
 
     def start_recovery(self, target_dir: Path, *, quarantine_threats: bool = True) -> bool:
-        if not self._acquire_busy():
+        cancel_ev = self._acquire_busy()
+        if cancel_ev is None:
             return False
         with self._lock:
             remediator = self._remediator
 
         def _run() -> None:
             try:
-                self._safe_emit(
-                    self.progress_changed, 20, "Unlocking files & verifying snapshots..."
-                )
-                self._safe_emit(
-                    self.progress_changed, 65, "Decrypting, disinfecting & cleaning artifacts..."
-                )
+                self._emit_progress(5, "Starting order-safe recovery...")
                 report = remediator.recover(
                     target_dir,
                     restore_snapshot=True,
                     remove_artifacts=True,
                     quarantine_threats=quarantine_threats,
+                    progress_cb=self._emit_progress,
+                    cancel_event=cancel_ev,
                 )
-                self._safe_emit(self.progress_changed, 100, "Recovery complete")
+                status = "Recovery cancelled cleanly" if report.cancelled else "Recovery complete"
+                self._emit_progress(100, status)
                 self._safe_emit(self.recovery_completed, report)
             except Exception as exc:
-                self._safe_emit(self.progress_changed, 0, "Recovery failed")
+                self._emit_progress(0, "Recovery failed")
                 self._safe_emit(self.error_occurred, str(exc))
             finally:
                 self._release_busy()
@@ -159,25 +177,32 @@ class QtLabWorker(QObject):
         return True
 
     def start_simulation(self, config: SimulationConfig, *, init_sandbox: bool = False) -> bool:
-        if not self._acquire_busy():
+        cancel_ev = self._acquire_busy()
+        if cancel_ev is None:
             return False
 
         def _run() -> None:
             try:
-                self._safe_emit(self.progress_changed, 15, "Checking sandbox confinement...")
+                self._emit_progress(5, "Checking sandbox confinement...")
                 guard = (
                     SandboxGuard.initialize(config.target_dir)
                     if init_sandbox
                     else SandboxGuard(config.target_dir, require_marker=True)
                 )
-                self._safe_emit(
-                    self.progress_changed, 55, f"Running {config.cipher_name.upper()} simulation..."
+                report = OdysseySimulator(config, logger=self._logger).run(
+                    guard,
+                    progress_cb=self._emit_progress,
+                    cancel_event=cancel_ev,
                 )
-                report = OdysseySimulator(config, logger=self._logger).run(guard)
-                self._safe_emit(self.progress_changed, 100, f"Simulation {report.run_id} finished")
+                status = (
+                    f"Simulation {report.run_id} cancelled"
+                    if report.cancelled
+                    else f"Simulation {report.run_id} finished"
+                )
+                self._emit_progress(100, status)
                 self._safe_emit(self.simulation_completed, report)
             except Exception as exc:
-                self._safe_emit(self.progress_changed, 0, "Simulation failed")
+                self._emit_progress(0, "Simulation failed")
                 self._safe_emit(self.error_occurred, str(exc))
             finally:
                 self._release_busy()

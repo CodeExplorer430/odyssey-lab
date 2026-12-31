@@ -1,4 +1,4 @@
-"""Thread-safe background controller with determinate progress events."""
+"""Thread-safe background controller with streaming progress and cooperative cancel."""
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ class GuiController:
         self._remediator = AntivirusRemediator(quarantine=self._quarantine, logger=self._logger)
         self._busy = False
         self._lock = threading.Lock()
+        self._cancel_event = threading.Event()
         self._watcher: SandboxWatcher | None = None
         self._watch_token = 0
         self._shutting_down = False
@@ -64,17 +65,30 @@ class GuiController:
         with self._lock:
             return self._watcher is not None
 
+    def cancel_active(self) -> bool:
+        """Request cooperative cancellation of the currently running background job."""
+        with self._lock:
+            if not self._busy:
+                return False
+            self._cancel_event.set()
+        self._emit_progress(99, "Cancelling at next safe boundary...")
+        return True
+
     def _on_log(self, category: str, message: str) -> None:
         if not self._shutting_down:
             self._events.put(GuiEvent(kind="log", payload=(category, message)))
 
     def shutdown(self) -> None:
-        """Stop active watcher and unsubscribe logger during window teardown."""
-        self._shutting_down = True
+        """Cancel active work, stop watcher, and unsubscribe logger on teardown."""
+        with self._lock:
+            self._shutting_down = True
+            self._cancel_event.set()
         self._logger.unsubscribe(self._on_log)
         self.stop_watch()
 
     def _emit_progress(self, percent: int, status: str) -> None:
+        if self._shutting_down:
+            return
         clamped = max(0, min(100, percent))
         self._events.put(GuiEvent(kind="progress", payload=(clamped, status)))
 
@@ -89,19 +103,29 @@ class GuiController:
         return drained
 
     def start_scan(self, directories: list[Path]) -> bool:
-        """Start an asynchronous scan with phased determinate progress."""
+        """Start an asynchronous scan with streaming determinate progress."""
         with self._lock:
-            if self._busy:
+            if self._busy or self._shutting_down:
                 return False
             self._busy = True
+            cancel_ev = threading.Event()
+            self._cancel_event = cancel_ev
             scanner = self._scanner
 
         def _worker() -> None:
             try:
-                self._emit_progress(15, "Resolving target directories...")
-                self._emit_progress(45, "Scanning files, signatures, and cipher heuristics...")
-                report = scanner.scan(directories)
-                self._emit_progress(100, f"Scan complete — {report.threats_detected} finding(s)")
+                self._emit_progress(5, "Resolving target directories...")
+                report = scanner.scan(
+                    directories,
+                    progress_cb=self._emit_progress,
+                    cancel_event=cancel_ev,
+                )
+                status = (
+                    f"Scan cancelled after {report.files_scanned} file(s)"
+                    if report.cancelled
+                    else f"Scan complete — {report.threats_detected} finding(s)"
+                )
+                self._emit_progress(100, status)
                 self._events.put(GuiEvent(kind="scan_complete", payload=report))
             except Exception as exc:
                 self._emit_progress(0, "Scan failed")
@@ -115,24 +139,28 @@ class GuiController:
         return True
 
     def start_recovery(self, target_dir: Path, *, quarantine_threats: bool = True) -> bool:
-        """Start an asynchronous recovery job with determinate progress."""
+        """Start an asynchronous recovery job with streaming determinate progress."""
         with self._lock:
-            if self._busy:
+            if self._busy or self._shutting_down:
                 return False
             self._busy = True
+            cancel_ev = threading.Event()
+            self._cancel_event = cancel_ev
             remediator = self._remediator
 
         def _worker() -> None:
             try:
-                self._emit_progress(20, "Unlocking files and checking sandbox snapshots...")
-                self._emit_progress(60, "Decrypting, disinfecting, and cleaning artifacts...")
+                self._emit_progress(5, "Starting order-safe recovery...")
                 report = remediator.recover(
                     target_dir,
                     restore_snapshot=True,
                     remove_artifacts=True,
                     quarantine_threats=quarantine_threats,
+                    progress_cb=self._emit_progress,
+                    cancel_event=cancel_ev,
                 )
-                self._emit_progress(100, "Recovery complete")
+                status = "Recovery cancelled cleanly" if report.cancelled else "Recovery complete"
+                self._emit_progress(100, status)
                 self._events.put(GuiEvent(kind="recovery_complete", payload=report))
             except Exception as exc:
                 self._emit_progress(0, "Recovery failed")
@@ -146,24 +174,34 @@ class GuiController:
         return True
 
     def start_simulation(self, config: SimulationConfig, *, init_sandbox: bool = False) -> bool:
-        """Run a sandboxed simulation asynchronously with determinate progress."""
+        """Run a sandboxed simulation asynchronously with streaming determinate progress."""
         with self._lock:
-            if self._busy:
+            if self._busy or self._shutting_down:
                 return False
             self._busy = True
+            cancel_ev = threading.Event()
+            self._cancel_event = cancel_ev
 
         def _worker() -> None:
             try:
-                self._emit_progress(15, "Verifying sandbox confinement...")
+                self._emit_progress(5, "Verifying sandbox confinement...")
                 guard = (
                     SandboxGuard.initialize(config.target_dir)
                     if init_sandbox
                     else SandboxGuard(config.target_dir, require_marker=True)
                 )
-                self._emit_progress(50, f"Running {config.cipher_name.upper()} simulation...")
                 sim = OdysseySimulator(config, logger=self._logger)
-                report = sim.run(guard)
-                self._emit_progress(100, f"Simulation {report.run_id} finished")
+                report = sim.run(
+                    guard,
+                    progress_cb=self._emit_progress,
+                    cancel_event=cancel_ev,
+                )
+                status = (
+                    f"Simulation {report.run_id} cancelled"
+                    if report.cancelled
+                    else f"Simulation {report.run_id} finished"
+                )
+                self._emit_progress(100, status)
                 self._events.put(GuiEvent(kind="sim_complete", payload=report))
             except Exception as exc:
                 self._emit_progress(0, "Simulation failed")
@@ -179,7 +217,7 @@ class GuiController:
     def start_watch(self, target_dir: Path, *, poll_interval: float = 0.75) -> bool:
         """Start real-time background polling watch on `target_dir`."""
         with self._lock:
-            if self._watcher is not None:
+            if self._watcher is not None or self._shutting_down:
                 return False
             self._watch_token += 1
             my_token = self._watch_token
@@ -191,7 +229,10 @@ class GuiController:
             self._watcher = watcher
 
         def _on_event(event: WatchEvent) -> None:
-            self._events.put(GuiEvent(kind="watch_event", payload=event))
+            with self._lock:
+                active = self._watch_token == my_token and not self._shutting_down
+            if active:
+                self._events.put(GuiEvent(kind="watch_event", payload=event))
 
         def _worker() -> None:
             try:
@@ -215,5 +256,10 @@ class GuiController:
         """Stop the active background sandbox watcher if running."""
         with self._lock:
             watcher = self._watcher
+            self._watcher = None
+            if watcher is not None:
+                self._watch_token += 1
         if watcher is not None:
             watcher.stop()
+            if not self._shutting_down:
+                self._events.put(GuiEvent(kind="watch_stopped", payload=None))

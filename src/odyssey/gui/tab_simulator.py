@@ -5,15 +5,16 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
-from odyssey.constants import DEFAULT_SUBSTITUTION_KEYWORD
-from odyssey.crypto.registry import SUPPORTED_CIPHERS
+from odyssey.constants import APP_NAME, DEFAULT_SUBSTITUTION_KEYWORD, EDUCATIONAL_MESSAGES
+from odyssey.crypto.registry import SUPPORTED_CIPHERS, create_cipher
 from odyssey.gui.controls import PopupRegistry, SafeDropdown, SegmentedControl
 from odyssey.gui.friendly_labels import CIPHER_DESCRIPTIONS, cipher_label
 from odyssey.gui.report_viewer import ReadableDataViewer
 from odyssey.gui.theme import ThemePalette
-from odyssey.models import SimulationConfig, SimulationMode, SimulationReport
+from odyssey.models import EnvironmentStatus, SimulationConfig, SimulationMode, SimulationReport
+from odyssey.safety.environment import detect_virtual_environment
 from odyssey.safety.sandbox import SandboxGuard, SandboxSecurityError
 from odyssey.simulator.artifacts import seed_sample_files
 
@@ -34,17 +35,23 @@ class SimulatorTab(ttk.Frame):
         get_target: Callable[[], Path],
         on_run_simulation: Callable[[SimulationConfig, bool], None],
         on_notify: Callable[[str, str, str], None],
+        on_sandbox_initialized: Callable[[], None] | None = None,
+        confirm_non_vm: Callable[[EnvironmentStatus], bool] | None = None,
     ) -> None:
         super().__init__(parent, padding=12)
         self._get_target = get_target
         self._on_run = on_run_simulation
         self._on_notify = on_notify
+        self._on_sandbox_initialized = on_sandbox_initialized
+        self._confirm_non_vm = confirm_non_vm
+        self._cached_env: EnvironmentStatus | None = None
 
         self._shift_var = tk.StringVar(value="7")
         self._key_var = tk.StringVar(value=DEFAULT_SUBSTITUTION_KEYWORD)
         self._seed_var = tk.BooleanVar(value=True)
         self._recursive_var = tk.BooleanVar(value=default_recursive)
         self._infect_var = tk.BooleanVar(value=True)
+        self._popup_var = tk.BooleanVar(value=False)
         self._consent_var = tk.BooleanVar(value=False)
         self._cipher_desc_var = tk.StringVar(
             value=CIPHER_DESCRIPTIONS.get(default_cipher, CIPHER_DESCRIPTIONS["rot13"])
@@ -108,7 +115,10 @@ class SimulatorTab(ttk.Frame):
         ).pack(side=tk.LEFT, padx=(0, 14))
         ttk.Checkbutton(
             opts_row, text="Include nested subfolders", variable=self._recursive_var
-        ).pack(side=tk.LEFT)
+        ).pack(side=tk.LEFT, padx=(0, 14))
+        ttk.Checkbutton(opts_row, text="Preview educational popup", variable=self._popup_var).pack(
+            side=tk.LEFT
+        )
 
         ttk.Checkbutton(
             form,
@@ -209,6 +219,8 @@ class SimulatorTab(ttk.Frame):
         try:
             guard = SandboxGuard.initialize(target)
             created = seed_sample_files(guard)
+            if self._on_sandbox_initialized is not None:
+                self._on_sandbox_initialized()
             self._on_notify(
                 "Sandbox Ready",
                 f"Initialized {guard.root.name} ({len(created)} sample file(s) added).",
@@ -216,6 +228,22 @@ class SimulatorTab(ttk.Frame):
             )
         except (SandboxSecurityError, OSError) as exc:
             self._on_notify("Sandbox Blocked", str(exc), "error")
+
+    def _confirm_environment(self) -> bool:
+        if self._cached_env is None:
+            self._cached_env = detect_virtual_environment()
+        if self._cached_env.is_virtualized:
+            return True
+        if self._confirm_non_vm is not None:
+            return self._confirm_non_vm(self._cached_env)
+        return bool(
+            messagebox.askyesno(
+                "Host Machine Safety Warning",
+                "No virtual machine or sandbox hypervisor was detected on this host.\n\n"
+                f"Target sandbox: {self._get_target()}\n"
+                "Proceed only if this is a dedicated academic test folder?",
+            )
+        )
 
     def _trigger_run(self) -> None:
         if not self._consent_var.get():
@@ -226,6 +254,11 @@ class SimulatorTab(ttk.Frame):
             )
             return
         if not self._validate_inline():
+            return
+        if not self._confirm_environment():
+            self._on_notify(
+                "Simulation Cancelled", "Aborted outside a detected virtual machine.", "info"
+            )
             return
 
         cipher = self._cipher_dd.value
@@ -248,3 +281,16 @@ class SimulatorTab(ttk.Frame):
 
     def display_report(self, report: SimulationReport) -> None:
         self._viewer.set_data(report.to_dict(), title="Simulation Run Summary")
+        if self._popup_var.get():
+            cipher = create_cipher(
+                report.cipher_name,
+                shift=int(report.cipher_params.get("shift", 13)),
+                key=str(report.cipher_params.get("key") or DEFAULT_SUBSTITUTION_KEYWORD),
+            )
+            plain = EDUCATIONAL_MESSAGES[0]
+            enc = cipher.encrypt(plain)
+            messagebox.showinfo(
+                f"{APP_NAME} — Educational Popup Preview",
+                f"Cipher ({report.cipher_name.upper()}):\n{enc}\n\n"
+                f"Decrypted Plaintext:\n{plain}\n\nMode: {report.mode.value}",
+            )

@@ -40,6 +40,7 @@ ENGLISH_LETTER_FREQUENCIES: dict[str, float] = {
     "Y": 0.01974,
     "Z": 0.00074,
 }
+_ENGLISH_FREQ_TUPLE: tuple[float, ...] = tuple(ENGLISH_LETTER_FREQUENCIES[ch] for ch in _ALPHABET)
 
 _COMMON_WORDS: frozenset[str] = frozenset(
     {
@@ -73,6 +74,22 @@ _COMMON_WORDS: frozenset[str] = frozenset(
 
 _BACONIAN_TOKEN_RE = re.compile(r"^(?:[AB]{5}|[ab]{5}|~[0-9a-fA-F]+)$")
 _WORD_RE = re.compile(r"[a-z]{3,}")
+_HEURISTIC_SAMPLE_CHARS = 16384
+
+
+def _letter_histogram(text: str) -> tuple[list[int], int]:
+    """Count uppercase ASCII A..Z letters in a single O(N) pass (skips ligatures like 'ß')."""
+    counts = [0] * 26
+    total = 0
+    for ch in text:
+        code = ord(ch)
+        if 65 <= code <= 90:
+            counts[code - 65] += 1
+            total += 1
+        elif 97 <= code <= 122:
+            counts[code - 97] += 1
+            total += 1
+    return counts, total
 
 
 def _extract_ascii_letters(text: str) -> list[str]:
@@ -82,27 +99,23 @@ def _extract_ascii_letters(text: str) -> list[str]:
 
 def compute_letter_frequencies(text: str) -> dict[str, float]:
     """Return normalized A..Z frequency distribution (0.0..1.0) for text."""
-    letters = _extract_ascii_letters(text)
-    total = len(letters)
+    counts, total = _letter_histogram(text)
     if total == 0:
         return dict.fromkeys(_ALPHABET, 0.0)
-    counts: dict[str, int] = dict.fromkeys(_ALPHABET, 0)
-    for ch in letters:
-        counts[ch] += 1
-    return {letter: counts[letter] / total for letter in _ALPHABET}
+    return {_ALPHABET[i]: counts[i] / total for i in range(26)}
+
+
+def _ioc_from_counts(counts: list[int], total: int) -> float:
+    if total < 2:
+        return 0.0
+    numerator = sum(c * (c - 1) for c in counts)
+    return numerator / (total * (total - 1))
 
 
 def compute_index_of_coincidence(text: str) -> float:
     """Compute Friedman's Index of Coincidence (English ~0.067, random ~0.038)."""
-    letters = _extract_ascii_letters(text)
-    n = len(letters)
-    if n < 2:
-        return 0.0
-    counts: dict[str, int] = {}
-    for ch in letters:
-        counts[ch] = counts.get(ch, 0) + 1
-    numerator = sum(c * (c - 1) for c in counts.values())
-    return numerator / (n * (n - 1))
+    counts, n = _letter_histogram(text)
+    return _ioc_from_counts(counts, n)
 
 
 def estimate_vigenere_key_length(text: str, max_length: int = 12) -> tuple[int, float]:
@@ -125,20 +138,22 @@ def estimate_vigenere_key_length(text: str, max_length: int = 12) -> tuple[int, 
     return best_k, round(best_ioc, 4)
 
 
-def _chi_squared_english(text: str) -> float:
-    """Compute chi-squared distance of text letter frequencies from English."""
-    letters = _extract_ascii_letters(text)
-    total = len(letters)
+def _chi_squared_from_counts(
+    counts: list[int],
+    total: int,
+    *,
+    shift: int = 0,
+    reverse: bool = False,
+) -> float:
+    """Score English chi-squared distance directly from a 26-letter histogram in O(26)."""
     if total == 0:
         return float("inf")
-    counts: dict[str, int] = {}
-    for ch in letters:
-        counts[ch] = counts.get(ch, 0) + 1
     score = 0.0
-    for letter, expected_ratio in ENGLISH_LETTER_FREQUENCIES.items():
+    for i, expected_ratio in enumerate(_ENGLISH_FREQ_TUPLE):
         expected = total * expected_ratio
-        observed = counts.get(letter, 0)
-        score += ((observed - expected) ** 2) / expected
+        observed = counts[25 - i] if reverse else counts[(i + shift) % 26]
+        diff = observed - expected
+        score += (diff * diff) / expected
     return score
 
 
@@ -165,9 +180,6 @@ def _detect_baconian(text: str) -> CipherDetectionResult | None:
     return None
 
 
-_HEURISTIC_SAMPLE_CHARS = 16384
-
-
 def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
     """Heuristically identify Baconian, Atbash, ROT13, Caesar, or polyalphabetic text."""
     sample = text[:_HEURISTIC_SAMPLE_CHARS]
@@ -175,41 +187,37 @@ def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
     if baconian is not None:
         return baconian
 
-    alpha_count = sum(1 for ch in sample if ch.isascii() and ch.isalpha())
+    counts, alpha_count = _letter_histogram(sample)
     if alpha_count < min_letters:
         return CipherDetectionResult(detected=False)
 
-    baseline_chi = _chi_squared_english(sample)
+    baseline_chi = _chi_squared_from_counts(counts, alpha_count)
     baseline_words = _common_word_hits(sample)
 
     best_name: str | None = None
-    best_params: dict[str, object] = {}
+    best_shift = 0
     best_chi = baseline_chi
-    best_words = baseline_words
-    best_preview = ""
 
-    atbash_decoded = AtbashCipher().decrypt(sample)
-    atbash_chi = _chi_squared_english(atbash_decoded)
-    atbash_words = _common_word_hits(atbash_decoded)
+    atbash_chi = _chi_squared_from_counts(counts, alpha_count, reverse=True)
     if atbash_chi < best_chi:
         best_name = "atbash"
-        best_params = {}
         best_chi = atbash_chi
-        best_words = atbash_words
-        best_preview = atbash_decoded[:120]
 
     for shift in range(1, 26):
-        candidate = CaesarCipher(shift=shift).decrypt(sample)
-        cand_chi = _chi_squared_english(candidate)
-        cand_words = _common_word_hits(candidate)
+        cand_chi = _chi_squared_from_counts(counts, alpha_count, shift=shift)
         if cand_chi < best_chi:
             best_name = "rot13" if shift == 13 else "caesar"
-            best_params = {"shift": shift}
+            best_shift = shift
             best_chi = cand_chi
-            best_words = cand_words
-            best_preview = candidate[:120]
 
     if best_name is not None:
+        decoded = (
+            AtbashCipher().decrypt(sample)
+            if best_name == "atbash"
+            else CaesarCipher(shift=best_shift).decrypt(sample)
+        )
+        best_params: dict[str, object] = {} if best_name == "atbash" else {"shift": best_shift}
+        best_words = _common_word_hits(decoded)
         improvement_ratio = baseline_chi / max(best_chi, 1e-6)
         word_gain = best_words - baseline_words
         looks_english = best_chi <= max(65.0, alpha_count * 0.65)
@@ -224,10 +232,10 @@ def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
                 cipher_name=best_name,
                 confidence=confidence,
                 suggested_params=best_params,
-                sample_preview=best_preview,
+                sample_preview=decoded[:120],
             )
 
-    ioc = compute_index_of_coincidence(sample)
+    ioc = _ioc_from_counts(counts, alpha_count)
 
     # Disambiguate short-key Vigenere (e.g. 2-letter key, IoC ~0.052) from substitution
     if alpha_count >= 60 and baseline_words <= 1 and 0.048 <= ioc <= 0.058 and baseline_chi > 70.0:

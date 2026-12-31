@@ -4,17 +4,15 @@ from __future__ import annotations
 
 import json
 import os
-import sys
+import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from odyssey.constants import (
     APP_NAME,
-    ARTIFACT_FILENAMES,
-    EDUCATIONAL_MESSAGES,
     ENCRYPTED_PAYLOAD_FILE,
     ENCRYPTED_SUFFIX,
     ENCRYPTION_MANIFEST_FILE,
@@ -23,11 +21,7 @@ from odyssey.constants import (
     INFECTION_MARKER_FILE,
     LOCKED_PREFIX,
     MAX_CONTENT_SCAN_BYTES,
-    RECOVERED_SUFFIX,
-    SANDBOX_MARKER_FILE,
     SIMULATOR_LOG_FILE,
-    SNAPSHOT_DIR_NAME,
-    SUPPORTED_EXTENSIONS,
     TEXT_EXTENSIONS,
     VIRUS_SIGNATURE,
 )
@@ -37,6 +31,11 @@ from odyssey.documents.processor import DocumentProcessor
 from odyssey.logging_utils import EventLogger, calculate_sha256, utc_now_iso
 from odyssey.models import SimulationConfig, SimulationMode, SimulationReport
 from odyssey.safety.sandbox import SandboxGuard, SnapshotManager
+from odyssey.simulator._discovery import (
+    discover_target_files,
+    display_educational_messages,
+    load_confined_manifest,
+)
 from odyssey.simulator.artifacts import (
     format_encrypted_text_file,
     inject_educational_marker,
@@ -45,16 +44,7 @@ from odyssey.simulator.artifacts import (
     write_infection_marker,
 )
 
-
-def _is_generated_name(name: str) -> bool:
-    return (
-        name.startswith(".")
-        or name.startswith(LOCKED_PREFIX)
-        or name in ARTIFACT_FILENAMES
-        or ENCRYPTED_SUFFIX in name
-        or INFECTED_SUFFIX in name
-        or RECOVERED_SUFFIX in name
-    )
+ProgressCallback = Callable[[int, str], None]
 
 
 class OdysseySimulator:
@@ -76,88 +66,29 @@ class OdysseySimulator:
         """Return active classical cipher instance."""
         return self._cipher
 
-    def _discover_target_files(self, guard: SandboxGuard) -> list[Path]:
-        """Find eligible non-symlink user files inside the sandbox."""
-        targets: list[Path] = []
-        if not self._config.recursive:
-            for entry in sorted(guard.root.iterdir()):
-                if entry.name in {SANDBOX_MARKER_FILE, SNAPSHOT_DIR_NAME}:
-                    continue
-                if entry.is_symlink():
-                    self._logger.log(f"Skipping symlink for safety: {entry.name}", "WARNING")
-                    continue
-                if not entry.is_file() or _is_generated_name(entry.name):
-                    continue
-                if entry.suffix.lower() not in SUPPORTED_EXTENSIONS:
-                    continue
-                targets.append(guard.assert_confined(entry))
-            return targets
-
-        for dirpath, dirnames, filenames in os.walk(guard.root):
-            current = Path(dirpath)
-            safe_dirs: list[str] = []
-            for dname in sorted(dirnames):
-                child_dir = current / dname
-                if dname == SNAPSHOT_DIR_NAME or dname.startswith("."):
-                    continue
-                if child_dir.is_symlink():
-                    self._logger.log(f"Skipping symlink dir for safety: {dname}", "WARNING")
-                    continue
-                guard.assert_confined(child_dir)
-                safe_dirs.append(dname)
-            dirnames[:] = safe_dirs
-
-            for fname in sorted(filenames):
-                if fname == SANDBOX_MARKER_FILE or _is_generated_name(fname):
-                    continue
-                fpath = current / fname
-                if fpath.is_symlink():
-                    self._logger.log(f"Skipping symlink for safety: {fname}", "WARNING")
-                    continue
-                if fpath.suffix.lower() not in SUPPORTED_EXTENSIONS:
-                    continue
-                targets.append(guard.assert_confined(fpath))
-        return targets
-
-    @staticmethod
-    def _load_confined_manifest(guard: SandboxGuard, manifest_path: Path) -> dict[str, Any]:
-        if not manifest_path.is_file():
-            return {}
-        try:
-            existing = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        if not isinstance(existing, dict):
-            return {}
-        cleaned: dict[str, Any] = {}
-        for k, v in existing.items():
-            if not isinstance(k, str):
-                continue
-            rel = Path(k)
-            if rel.is_absolute() or ".." in rel.parts:
-                continue
-            candidate = (guard.root / rel).resolve()
-            if candidate.is_relative_to(guard.root) and candidate.is_file():
-                cleaned[k] = v
-        return cleaned
-
     def _encrypt_files(
         self,
         guard: SandboxGuard,
         targets: list[Path],
         report: SimulationReport,
+        *,
+        progress_cb: ProgressCallback | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> list[Path]:
         manifest_path = guard.assert_confined(guard.root / ENCRYPTION_MANIFEST_FILE)
-        manifest = self._load_confined_manifest(guard, manifest_path)
+        manifest = load_confined_manifest(guard, manifest_path)
 
-        # Detect same-stem collisions within the same directory (e.g. notes.txt & notes.md)
         stem_counts: dict[tuple[Path, str], int] = {}
         for fp in targets:
             key = (fp.parent, fp.stem)
             stem_counts[key] = stem_counts.get(key, 0) + 1
 
         created_encrypted: list[Path] = []
-        for file_path in targets:
+        total = max(1, len(targets))
+        for idx, file_path in enumerate(targets, 1):
+            if cancel_event is not None and cancel_event.is_set():
+                report.cancelled = True
+                break
             ext = file_path.suffix.lower()
             try:
                 original_size = file_path.stat().st_size
@@ -210,7 +141,6 @@ class OdysseySimulator:
 
             replaced_original = False
             if self._config.mode == SimulationMode.REVERSIBLE_REPLACE:
-                # Snapshot was already verified before entering this phase
                 file_path.unlink()
                 replaced_original = True
                 self._logger.log(
@@ -240,10 +170,14 @@ class OdysseySimulator:
             created_encrypted.append(out_path)
             report.files_encrypted += 1
             report.document_types_processed[ext] = report.document_types_processed.get(ext, 0) + 1
+            if progress_cb is not None:
+                pct = 45 + int((idx / total) * 35)
+                progress_cb(pct, f"Encrypting {idx}/{total}: {file_path.name}")
 
-        manifest_path = guard.assert_confined(guard.root / ENCRYPTION_MANIFEST_FILE)
-        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        report.generated_artifacts.append(ENCRYPTION_MANIFEST_FILE)
+        if manifest or not report.cancelled:
+            manifest_path = guard.assert_confined(guard.root / ENCRYPTION_MANIFEST_FILE)
+            manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            report.generated_artifacts.append(ENCRYPTION_MANIFEST_FILE)
         return created_encrypted
 
     def _create_infected_copies(
@@ -251,13 +185,20 @@ class OdysseySimulator:
         guard: SandboxGuard,
         targets: list[Path],
         report: SimulationReport,
+        *,
+        progress_cb: ProgressCallback | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> None:
         """Create cleanly separated marker-injected copies (never polluting encryption inputs)."""
         if not self._config.infect_text_files:
             return
         manifest_path = guard.assert_confined(guard.root / INFECTION_MANIFEST_FILE)
-        manifest = self._load_confined_manifest(guard, manifest_path)
-        for file_path in targets:
+        manifest = load_confined_manifest(guard, manifest_path)
+        total = max(1, len(targets))
+        for idx, file_path in enumerate(targets, 1):
+            if cancel_event is not None and cancel_event.is_set():
+                report.cancelled = True
+                break
             ext = file_path.suffix.lower()
             if ext not in TEXT_EXTENSIONS or not file_path.exists():
                 continue
@@ -285,6 +226,9 @@ class OdysseySimulator:
             }
             report.files_infected += 1
             self._logger.log(f"Created educational marker copy: {infected_name}", "CRYPTO")
+            if progress_cb is not None:
+                pct = 25 + int((idx / total) * 20)
+                progress_cb(pct, f"Marking copy {idx}/{total}: {file_path.name}")
 
         if manifest:
             manifest_path = guard.assert_confined(guard.root / INFECTION_MANIFEST_FILE)
@@ -296,11 +240,16 @@ class OdysseySimulator:
         guard: SandboxGuard,
         encrypted_files: list[Path],
         report: SimulationReport,
+        *,
+        cancel_event: threading.Event | None = None,
     ) -> None:
         """Temporarily rename generated encrypted artifacts and guarantee unlock in finally."""
         locked_pairs: list[tuple[Path, Path]] = []
         try:
             for enc_path in encrypted_files:
+                if cancel_event is not None and cancel_event.is_set():
+                    report.cancelled = True
+                    break
                 if not enc_path.exists():
                     continue
                 locked_path = guard.assert_confined(
@@ -310,8 +259,12 @@ class OdysseySimulator:
                 locked_pairs.append((locked_path, enc_path))
                 self._logger.log(f"Temporarily locked: {enc_path.name}", "INFO")
 
-            if locked_pairs and self._config.lock_duration_seconds > 0:
-                time.sleep(self._config.lock_duration_seconds)
+            if locked_pairs and self._config.lock_duration_seconds > 0 and not report.cancelled:
+                if cancel_event is not None:
+                    if cancel_event.wait(timeout=self._config.lock_duration_seconds):
+                        report.cancelled = True
+                else:
+                    time.sleep(self._config.lock_duration_seconds)
         finally:
             for locked_path, orig_path in locked_pairs:
                 if locked_path.exists():
@@ -324,51 +277,13 @@ class OdysseySimulator:
                         report.warnings.append(msg)
                         self._logger.log(msg, "WARNING")
 
-    def _display_educational_messages(self, report: SimulationReport) -> None:
-        """Display bounded educational popup loop (or headless console messages)."""
-        count = max(0, min(self._config.max_popups, len(EDUCATIONAL_MESSAGES)))
-        messages = EDUCATIONAL_MESSAGES[:count]
-        if not messages:
-            return
-
-        can_tk = self._config.show_popups and not (
-            sys.platform.startswith("linux")
-            and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
-        )
-        if can_tk:
-            try:
-                import tkinter as tk
-                from tkinter import messagebox
-
-                root = tk.Tk()
-                root.withdraw()
-                try:
-                    for idx, plain in enumerate(messages, 1):
-                        enc = self._cipher.encrypt(plain)
-                        body = (
-                            f"{APP_NAME} — Educational Message {idx}/{len(messages)}\n\n"
-                            f"Cipher ({self._cipher.name.upper()}):\n{enc}\n\n"
-                            f"Decrypted:\n{plain}\n\n"
-                            f"Mode: {self._config.mode.value}"
-                        )
-                        messagebox.showinfo(f"{APP_NAME} ({idx}/{len(messages)})", body)
-                        report.messages_displayed += 1
-                finally:
-                    root.destroy()
-                return
-            except Exception as exc:
-                self._logger.log(f"GUI popup fallback to log: {exc}", "WARNING")
-
-        for idx, plain in enumerate(messages, 1):
-            enc = self._cipher.encrypt(plain)
-            self._logger.log(
-                f"Educational Message {idx}/{len(messages)} [{self._cipher.name}]: "
-                f"{enc[:60]} -> {plain}",
-                "INFO",
-            )
-            report.messages_displayed += 1
-
-    def run(self, guard: SandboxGuard) -> SimulationReport:
+    def run(
+        self,
+        guard: SandboxGuard,
+        *,
+        progress_cb: ProgressCallback | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> SimulationReport:
         """Execute all bounded simulation phases inside the verified sandbox."""
         if not self._custom_logger:
             self._logger = EventLogger(
@@ -396,13 +311,17 @@ class OdysseySimulator:
             f"cipher={self._cipher.name})",
             "INFO",
         )
+        if progress_cb is not None:
+            progress_cb(10, "Discovering eligible sandbox targets...")
 
         if self._config.seed_samples:
             seeded = seed_sample_files(guard)
             if seeded:
                 self._logger.log(f"Seeded {len(seeded)} sample files in sandbox", "INFO")
 
-        targets = self._discover_target_files(guard)
+        targets = discover_target_files(
+            guard, recursive=self._config.recursive, logger=self._logger
+        )
         report.files_discovered = len(targets)
         if not targets:
             msg = "No supported user files found in sandbox. Use --seed-samples or add test files."
@@ -410,6 +329,8 @@ class OdysseySimulator:
             self._logger.log(msg, "WARNING")
 
         if self._config.mode == SimulationMode.REVERSIBLE_REPLACE and targets:
+            if progress_cb is not None:
+                progress_cb(20, "Capturing SHA-256 pre-run snapshot...")
             eligible_for_snap: list[Path] = []
             for fp in targets:
                 try:
@@ -427,29 +348,42 @@ class OdysseySimulator:
                     "INFO",
                 )
 
-        # Create marker-injected copies first while originals still exist (disjoint from encryption)
-        self._create_infected_copies(guard, targets, report)
+        self._create_infected_copies(
+            guard, targets, report, progress_cb=progress_cb, cancel_event=cancel_event
+        )
+        encrypted_files = (
+            []
+            if report.cancelled
+            else self._encrypt_files(
+                guard, targets, report, progress_cb=progress_cb, cancel_event=cancel_event
+            )
+        )
 
-        # Encrypt target files (non-destructive copies OR snapshot-backed reversible replacement)
-        encrypted_files = self._encrypt_files(guard, targets, report)
+        if not report.cancelled:
+            if progress_cb is not None:
+                progress_cb(85, "Simulating educational messages & temporary locks...")
+            display_educational_messages(self._config, self._cipher, report, self._logger)
+            self._simulate_temporary_locks(
+                guard, encrypted_files, report, cancel_event=cancel_event
+            )
 
-        # Bounded educational messages + temporary rename/lock simulation
-        self._display_educational_messages(report)
-        self._simulate_temporary_locks(guard, encrypted_files, report)
-
-        # Final forensic artifacts
-        write_encrypted_payload(guard=guard, cipher=self._cipher, report=report)
-        report.generated_artifacts.append(ENCRYPTED_PAYLOAD_FILE)
+        if not report.cancelled:
+            if progress_cb is not None:
+                progress_cb(94, "Writing forensic payload & infection marker...")
+            write_encrypted_payload(guard=guard, cipher=self._cipher, report=report)
+            report.generated_artifacts.append(ENCRYPTED_PAYLOAD_FILE)
 
         report.duration_seconds = time.monotonic() - start_mono
         report.completed_at = utc_now_iso()
 
-        write_infection_marker(guard=guard, cipher=self._cipher, report=report)
-        report.generated_artifacts.append(INFECTION_MARKER_FILE)
-
-        self._logger.log(
-            f"Simulation {run_id} complete: encrypted={report.files_encrypted}, "
-            f"infected_copies={report.files_infected}, duration={report.duration_seconds:.2f}s",
-            "INFO",
-        )
+        if not report.cancelled:
+            write_infection_marker(guard=guard, cipher=self._cipher, report=report)
+            report.generated_artifacts.append(INFECTION_MARKER_FILE)
+            self._logger.log(
+                f"Simulation {run_id} complete: encrypted={report.files_encrypted}, "
+                f"infected_copies={report.files_infected}, duration={report.duration_seconds:.2f}s",
+                "INFO",
+            )
+        else:
+            self._logger.log(f"Simulation {run_id} cancelled cleanly.", "WARNING")
         return report

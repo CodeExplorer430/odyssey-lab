@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from _deck_slides import slides_1_to_5  # noqa: E402
 from _deck_slides_part2 import slides_6_to_10  # noqa: E402
-from _pdf_utils import encode_png_data_uri, render_html_to_pdf  # noqa: E402
+from _pdf_utils import collect_repo_metrics, encode_png_data_uri, render_html_to_pdf  # noqa: E402
 from _report_diagrams import architecture_svg, workflow_svg  # noqa: E402
 from odyssey.constants import APP_NAME, APP_VERSION, COURSE_NAME, INSTITUTION  # noqa: E402
 
@@ -137,6 +137,7 @@ _DECK_CSS = """
 def build_deck_html() -> str:
     """Compile the complete 10-slide HTML5 oral defense deck."""
     logo_svg = LOGO_SVG_PATH.read_text(encoding="utf-8")
+    test_count, mypy_files = collect_repo_metrics(ROOT)
     part1 = slides_1_to_5(
         app_name=APP_NAME,
         app_version=APP_VERSION,
@@ -146,6 +147,7 @@ def build_deck_html() -> str:
         arch_svg=architecture_svg(),
         flow_svg=workflow_svg(),
         shot_light=encode_png_data_uri(ASSETS_DIR, "gui_light_preview.png"),
+        test_count=test_count,
     )
     part2 = slides_6_to_10(
         app_name=APP_NAME,
@@ -155,6 +157,8 @@ def build_deck_html() -> str:
         shot_cipher=encode_png_data_uri(ASSETS_DIR, "gui_cipher_lab_preview.png"),
         shot_dark=encode_png_data_uri(ASSETS_DIR, "gui_dark_preview.png"),
         shot_settings=encode_png_data_uri(ASSETS_DIR, "gui_settings_preview.png"),
+        test_count=test_count,
+        mypy_files=mypy_files,
     )
     esc = html.escape
     return (

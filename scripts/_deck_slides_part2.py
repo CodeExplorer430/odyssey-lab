@@ -16,6 +16,8 @@ def slides_6_to_10(
     shot_cipher: str,
     shot_dark: str,
     shot_settings: str,
+    test_count: int = 86,
+    mypy_files: int = 101,
 ) -> str:
     """Return slides 6 through 10 (Crypto, Antivirus, Quality, Demo, Closing)."""
     esc = html.escape
@@ -114,9 +116,9 @@ def slides_6_to_10(
     <div class="cols-wide-img">
       <div class="stack">
         <div class="kpi-row kpi-2">
-          <div class="kpi"><div class="num">75 / 75</div>
+          <div class="kpi"><div class="num">{test_count} / {test_count}</div>
             <div class="lbl">Pytest (-W error)</div></div>
-          <div class="kpi"><div class="num">92 / 92</div>
+          <div class="kpi"><div class="num">{mypy_files} / {mypy_files}</div>
             <div class="lbl">Mypy --strict (0 ignores)</div></div>
           <div class="kpi"><div class="num">6 / 6</div>
             <div class="lbl">Win / macOS / Linux CI</div></div>

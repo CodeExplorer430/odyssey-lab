@@ -132,6 +132,7 @@ class FindingCard(QFrame):
 class FindingCardList(QWidget):
     """Searchable, filter-chip-driven scrollable list of rich FindingCards."""
 
+    PAGE_SIZE = 100
     finding_selected = Signal(object)
     copy_hash_requested = Signal(str)
 
@@ -149,6 +150,7 @@ class FindingCardList(QWidget):
         self._cards: list[FindingCard] = []
         self._active_filter = "ALL"
         self._selected_key: str | None = None
+        self._visible_limit = self.PAGE_SIZE
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -163,7 +165,7 @@ class FindingCardList(QWidget):
         self._search = QLineEdit()
         self._search.setPlaceholderText("Search findings by filename, type, or hash...")
         self._search.setClearButtonEnabled(True)
-        self._search.textChanged.connect(lambda _t: self._search_timer.start())
+        self._search.textChanged.connect(lambda _t: self._reset_and_schedule())
         layout.addWidget(self._search)
 
         filter_row = QHBoxLayout()
@@ -204,8 +206,13 @@ class FindingCardList(QWidget):
 
         return _cmd
 
+    def _reset_and_schedule(self) -> None:
+        self._visible_limit = self.PAGE_SIZE
+        self._search_timer.start()
+
     def set_filter(self, key: str) -> None:
         self._active_filter = key
+        self._visible_limit = self.PAGE_SIZE
         for k, btn in self._chips.items():
             btn.setProperty("active", k == key)
             btn.style().unpolish(btn)
@@ -219,7 +226,15 @@ class FindingCardList(QWidget):
     def set_findings(self, findings: list[ThreatFinding]) -> None:
         self._findings = list(findings)
         self._selected_key = None
+        self._visible_limit = self.PAGE_SIZE
         self._update_chip_counts()
+        self._render_cards()
+
+    def show_more(self, *, show_all: bool = False) -> None:
+        """Expand the rendered finding card batch incrementally."""
+        self._visible_limit = (
+            len(self._findings) if show_all else (self._visible_limit + self.PAGE_SIZE)
+        )
         self._render_cards()
 
     def _update_chip_counts(self) -> None:
@@ -283,7 +298,8 @@ class FindingCardList(QWidget):
                 self._cards_layout.addStretch(1)
                 return
 
-            for finding in matched:
+            shown = matched[: self._visible_limit]
+            for finding in shown:
                 card = FindingCard(finding, palette=self._palette)
                 key = f"{finding.finding_type}:{finding.file_path}"
                 card.set_selected(key == self._selected_key)
@@ -291,9 +307,31 @@ class FindingCardList(QWidget):
                 card.copy_hash_requested.connect(self.copy_hash_requested.emit)
                 self._cards.append(card)
                 self._cards_layout.addWidget(card)
+            remaining = len(matched) - len(shown)
+            if remaining > 0:
+                self._cards_layout.addWidget(self._build_more_bar(remaining))
             self._cards_layout.addStretch(1)
         finally:
             self._container.setUpdatesEnabled(True)
+
+    def _build_more_bar(self, remaining: int) -> QFrame:
+        bar = QFrame()
+        bar.setObjectName("Card")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(12, 8, 12, 8)
+        row.setSpacing(8)
+        lbl = QLabel(f"Showing {len(self._cards)} of {len(self._cards) + remaining} matching")
+        lbl.setObjectName("Muted")
+        row.addWidget(lbl, 1)
+        more_btn = QPushButton(f"Show {min(self.PAGE_SIZE, remaining)} More")
+        more_btn.setObjectName("CompactBtn")
+        more_btn.clicked.connect(lambda: self.show_more(show_all=False))
+        row.addWidget(more_btn)
+        all_btn = QPushButton("Show All")
+        all_btn.setObjectName("CompactBtn")
+        all_btn.clicked.connect(lambda: self.show_more(show_all=True))
+        row.addWidget(all_btn)
+        return bar
 
     def _on_card_clicked(self, finding: ThreatFinding) -> None:
         self._selected_key = f"{finding.finding_type}:{finding.file_path}"

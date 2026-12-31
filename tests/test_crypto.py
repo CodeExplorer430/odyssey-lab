@@ -173,3 +173,25 @@ def test_detector_handles_pdf_ligatures_short_vigenere_and_surrogates() -> None:
     # Baconian must reject UTF-16 surrogate codepoints safely
     surrogate_escape = "~d800"
     assert BaconianCipher().decrypt(surrogate_escape) == surrogate_escape
+
+
+def test_histogram_detector_all_caesar_shifts_and_vigenere_table_parity() -> None:
+    passage = (
+        "This educational cybersecurity report explains how classical ciphers transform "
+        "plaintext messages and how an antivirus scanner detects suspicious encrypted data "
+        "files inside an authorized National Teachers College academic sandbox."
+    )
+    for shift in (1, 5, 13, 19, 25):
+        ct = CaesarCipher(shift=shift).encrypt(passage)
+        det = detect_cipher(ct)
+        assert det.detected is True
+        expected_name = "rot13" if shift == 13 else "caesar"
+        assert det.cipher_name == expected_name
+        assert det.suggested_params.get("shift") == shift
+
+    # Precomputed Vigenere lookup table preserves exact mixed case, digits, and punctuation
+    vig = VigenereCipher(key="ODYSSEY")
+    sample = "Hello, Odyssey Lab 2026! [A-Z / a-z] 100% lossless."
+    enc = vig.encrypt(sample)
+    assert enc != sample
+    assert vig.decrypt(enc) == sample

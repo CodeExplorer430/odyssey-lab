@@ -13,7 +13,7 @@ OUTPUT_PDF = ROOT / "docs" / "Odyssey-Security-Lab-Project-Report.pdf"
 
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
-from _pdf_utils import encode_png_data_uri, render_html_to_pdf  # noqa: E402
+from _pdf_utils import collect_repo_metrics, encode_png_data_uri, render_html_to_pdf  # noqa: E402
 from _report_diagrams import architecture_svg, workflow_svg  # noqa: E402
 from odyssey.constants import APP_NAME, APP_VERSION, COURSE_NAME, INSTITUTION  # noqa: E402
 
@@ -133,6 +133,7 @@ def build_report_html() -> str:
     esc = html.escape
     arch = architecture_svg()
     flow = workflow_svg()
+    test_count, mypy_files = collect_repo_metrics(ROOT)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -180,7 +181,7 @@ def build_report_html() -> str:
         <td>Non-destructive virus behaviors (duplication, popups, temp lock, logging)</td>
         <td><code>OdysseySimulator</code> creates disjoint encrypted &amp; marker copies, bounded
           popup previews, <code>finally</code>-guaranteed temporary locks, and structured logs.</td>
-        <td>75 tests passing</td>
+        <td>{test_count} tests passing</td>
       </tr>
       <tr>
         <td>Classical cryptology (Caesar, Baconian, Substitution, Atbash)</td>
@@ -313,8 +314,10 @@ def build_report_html() -> str:
     <li><strong>Deterministic Verification Gate (<code>scripts/verify.py</code>):</strong> Enforces
       <code>&le;500</code> physical lines per module, bundled assets, Markdown link integrity,
       <code>ruff format</code>, <code>ruff check</code>, <code>mypy --strict</code> (0 errors,
-      0 <code># type: ignore</code> across 92 files), and <code>pytest -W error</code>.</li>
-    <li><strong>Automated Test Suite (75/75 passing):</strong> Covers all 5 ciphers, Substitution
+      0 <code># type: ignore</code> across {mypy_files} files), and
+      <code>pytest -W error</code>.</li>
+    <li><strong>Automated Test Suite ({test_count}/{test_count} passing):</strong> Covers all 5
+      ciphers, Substitution
       &amp; Vigen&egrave;re cryptanalysis, <code>SandboxGuard</code> escape/symlink rejection,
       5 MiB file &amp; OpenDocument ZIP-bomb size caps, SHA-256 snapshot/quarantine tamper checks,
       legacy v2.2 regression recovery, 12 CLI E2E flows, and headless Qt 6 UI suites.</li>

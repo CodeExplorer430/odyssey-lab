@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 APP_NAME = "Odyssey Security Lab"
-APP_VERSION = "4.1.3"
+APP_VERSION = "4.2.0"
 INSTITUTION = "National Teachers College"
 COURSE_NAME = "PC7: Information Assurance and Security 1"
 MAX_CONTENT_SCAN_BYTES = 5 * 1024 * 1024  # 5 MiB safety cap for full-text scans

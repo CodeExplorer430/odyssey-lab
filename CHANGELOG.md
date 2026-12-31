@@ -2,6 +2,22 @@
 
 All notable changes to **Odyssey Security Lab (`odyssey-lab`)** are documented here.
 
+## [4.2.0] - 2026-12-31
+
+### Added
+- **Granular Per-File Progress & Cooperative Cancellation**: Added optional `progress_cb` and `cancel_event` to `AntivirusScanner.scan()`, `AntivirusRemediator.recover()`, and `OdysseySimulator.run()`, plus `cancelled: bool` on all three report models and a live **Cancel** button in both Qt 6 (`StatusBarWidget`) and Tkinter (`StatusBar`) status bars that stops at safe phase/file boundaries while preserving unlock and manifest invariants.
+- **GUI Simulator Non-VM Confirmation Guard**: Cached read-only environment detection (`detect_virtual_environment()`) in both Qt 6 (`SimulatorView`) and Tkinter (`SimulatorTab`) now prompts an explicit confirmation modal when running outside a detected virtual machine, matching `odyssey-sim` CLI caution.
+- **Tkinter Fallback Parity**: Added the top-bar **Sandbox Guard Status Badge** (`Protected` / `Unmarked` / `Missing`), one-click **Analyze in Cipher Lab** handoff from `ScannerTab`, and the **Preview educational popup** toggle in `SimulatorTab`.
+- **Windows Companion Console Binary (`odyssey-cli.exe`)**: Updated `packaging/odyssey.spec` and `.github/workflows/release.yml` so the Windows standalone archive ships both `odyssey-lab.exe` (windowed GUI, no console flash) and `odyssey-cli.exe` (`console=True` sharing bundled DLLs for full PowerShell/CMD stdout).
+- **Dynamic PDF Metrics & Verifier Hygiene**: Added `collect_repo_metrics()` to `scripts/_pdf_utils.py` so both academic PDFs pull live test and Mypy module counts automatically; extended `scripts/verify.py` with `check_line_endings()` (LF / `.bat` CRLF) and HTML `<img src>` / `AGENTS.md` / `CHANGELOG.md` link validation; added `coverage` and `install-packaging` targets to `Makefile`.
+
+### Performance & Maintainability
+- **25× Faster Heuristic Cipher Detection & Precomputed Vigenère**: Replaced 26× full-string Caesar/Atbash decryption in `crypto/detector.py` with a single $O(N)$ 26-letter frequency histogram + $O(26)$ index rotation (decrypting only the winning candidate once) and precomputed per-key-position lookup tables in `crypto/vigenere.py`.
+- **Single-Walk Remediation & `os.scandir` Watcher**: Collapsed `AntivirusRemediator.recover()`'s three post-snapshot directory walks into a single `_classify_sandbox_files()` pass and migrated `SandboxWatcher._capture_state()` to recursive `os.scandir()`.
+- **Paginated Qt Card Lists**: Added 100-item incremental batching (`Show 100 More` / `Show All`) to `FindingCardList` and `QuarantineCardList` for smooth rendering at 1,000+ entries.
+- **Zero Advisory Line-Count Warnings (`<= 400` Lines)**: Split all 9 oversized `src/` modules (`remediation.py`, `stylesheet.py`, `workbench.py`, `chrome.py`, `window.py`, `av_cli.py`, `engine.py`, `summary_panel.py`, `view_settings.py`) plus `scanner.py` into focused sibling helpers so `scripts/verify.py` reports **0 `[WARN]` lines**.
+- **Launchers & Governance Sync**: Added `--extra gui --extra documents` to the `uv run` fallback across all 4 launchers, documented the Linux `.desktop` `PATH` requirement in `docs/PACKAGING.md`, updated `.specify/memory/constitution.md` to v2.0, and marked `specs/001-odyssey-consolidation` as a completed v3.0 historical archive.
+
 ## [4.1.3] - 2026-12-31
 
 ### Fixed

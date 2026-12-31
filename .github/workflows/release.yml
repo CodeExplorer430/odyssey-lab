@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing Git tag / Release to attach binaries to (e.g. v4.1.3)"
+        description: "Existing Git tag / Release to attach binaries to (e.g. v4.2.0)"
         required: true
-        default: "v4.1.3"
+        default: "v4.2.0"
         type: string
 
 concurrency:
@@ -91,15 +91,23 @@ jobs:
           if (-not (Test-Path "dist/odyssey-lab/odyssey-lab.exe")) {
             throw "Expected dist/odyssey-lab/odyssey-lab.exe not found"
           }
+          if (-not (Test-Path "dist/odyssey-lab/odyssey-cli.exe")) {
+            throw "Expected dist/odyssey-lab/odyssey-cli.exe not found"
+          }
           $env:QT_QPA_PLATFORM = "offscreen"
           $proc = Start-Process -FilePath ".\dist\odyssey-lab\odyssey-lab.exe" -ArgumentList "--help" -Wait -PassThru -NoNewWindow
           if ($proc.ExitCode -ne 0) {
-            throw "Windows --help smoke test exited $($proc.ExitCode)"
+            throw "Windows GUI --help smoke test exited $($proc.ExitCode)"
           }
           $verProc = Start-Process -FilePath ".\dist\odyssey-lab\odyssey-lab.exe" -ArgumentList "--version" -Wait -PassThru -NoNewWindow
           if ($verProc.ExitCode -ne 0) {
-            throw "Windows --version smoke test exited $($verProc.ExitCode)"
+            throw "Windows GUI --version smoke test exited $($verProc.ExitCode)"
           }
+          $cliOut = & ".\dist\odyssey-lab\odyssey-cli.exe" --version
+          if ($LASTEXITCODE -ne 0 -or -not ($cliOut -match "odyssey-lab")) {
+            throw "Windows CLI --version smoke test failed: $cliOut"
+          }
+          Write-Host "Windows CLI verified: $cliOut"
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Compress-Archive -Path "dist/odyssey-lab" -DestinationPath "release-assets/${{ matrix.artifact }}" -Force
 

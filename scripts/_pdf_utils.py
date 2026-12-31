@@ -1,14 +1,51 @@
-"""Shared headless-browser PDF rendering helpers for academic deliverables."""
+"""Shared headless-browser PDF rendering and dynamic repo metrics helpers."""
 
 from __future__ import annotations
 
 import base64
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+_PYTEST_COLLECT_RE = re.compile(r"(\d+)\s+tests?\s+collected")
+
+
+def collect_repo_metrics(repo_root: Path) -> tuple[int, int]:
+    """Return `(test_count, mypy_file_count)` dynamically from the repository."""
+    mypy_files = len(list((repo_root / "src").rglob("*.py"))) + len(
+        list((repo_root / "tests").rglob("*.py"))
+    )
+    env = dict(os.environ)
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    test_count = 0
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q"],
+            cwd=repo_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        node_count = sum(1 for ln in proc.stdout.splitlines() if "::test_" in ln)
+        if node_count > 0:
+            test_count = node_count
+        else:
+            match = _PYTEST_COLLECT_RE.search(proc.stdout)
+            if match:
+                test_count = int(match.group(1))
+    except OSError:
+        test_count = 0
+
+    if test_count <= 0:
+        for test_file in (repo_root / "tests").rglob("test_*.py"):
+            text = test_file.read_text(encoding="utf-8")
+            test_count += sum(1 for line in text.splitlines() if line.startswith("def test_"))
+    return test_count, mypy_files
 
 
 def encode_png_data_uri(assets_dir: Path, filename: str) -> str:

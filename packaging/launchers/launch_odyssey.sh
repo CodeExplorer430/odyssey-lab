@@ -8,7 +8,7 @@ if [ -x "$REPO_ROOT/.venv/bin/odyssey-lab" ]; then
 elif command -v odyssey-lab >/dev/null 2>&1; then
   exec odyssey-lab "$@"
 elif command -v uv >/dev/null 2>&1; then
-  exec uv run odyssey-lab "$@"
+  exec uv run --extra gui --extra documents odyssey-lab "$@"
 else
   exec python3 -m odyssey "$@"
 fi

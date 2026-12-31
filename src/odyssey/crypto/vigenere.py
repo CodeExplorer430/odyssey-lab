@@ -22,7 +22,19 @@ class VigenereCipher(Cipher):
 
     def __init__(self, key: str = DEFAULT_SUBSTITUTION_KEYWORD) -> None:
         self._key = _normalize_vigenere_key(key)
-        self._shifts = tuple(ord(ch) - ord("A") for ch in self._key)
+        self._shifts = tuple(ord(ch) - 65 for ch in self._key)
+        self._enc_upper = tuple(
+            tuple(chr(((i + s) % 26) + 65) for i in range(26)) for s in self._shifts
+        )
+        self._enc_lower = tuple(
+            tuple(chr(((i + s) % 26) + 97) for i in range(26)) for s in self._shifts
+        )
+        self._dec_upper = tuple(
+            tuple(chr(((i - s) % 26) + 65) for i in range(26)) for s in self._shifts
+        )
+        self._dec_lower = tuple(
+            tuple(chr(((i - s) % 26) + 97) for i in range(26)) for s in self._shifts
+        )
 
     @property
     def name(self) -> str:
@@ -34,23 +46,27 @@ class VigenereCipher(Cipher):
         return self._key
 
     def _transform(self, text: str, *, decrypt: bool) -> str:
+        upper_tables = self._dec_upper if decrypt else self._enc_upper
+        lower_tables = self._dec_lower if decrypt else self._enc_lower
         out: list[str] = []
+        append = out.append
         key_idx = 0
         key_len = len(self._shifts)
 
         for ch in text:
-            if "A" <= ch <= "Z":
-                shift = self._shifts[key_idx % key_len]
-                delta = -shift if decrypt else shift
-                out.append(chr(((ord(ch) - ord("A") + delta) % 26) + ord("A")))
+            code = ord(ch)
+            if 65 <= code <= 90:
+                append(upper_tables[key_idx][code - 65])
                 key_idx += 1
-            elif "a" <= ch <= "z":
-                shift = self._shifts[key_idx % key_len]
-                delta = -shift if decrypt else shift
-                out.append(chr(((ord(ch) - ord("a") + delta) % 26) + ord("a")))
+                if key_idx == key_len:
+                    key_idx = 0
+            elif 97 <= code <= 122:
+                append(lower_tables[key_idx][code - 97])
                 key_idx += 1
+                if key_idx == key_len:
+                    key_idx = 0
             else:
-                out.append(ch)
+                append(ch)
         return "".join(out)
 
     def encrypt(self, plaintext: str) -> str:

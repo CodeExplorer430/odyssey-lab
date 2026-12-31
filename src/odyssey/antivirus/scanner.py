@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
-import json
 import os
-import re
+import threading
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from odyssey.antivirus._scanner_helpers import (
+    CODE_EXTENSIONS,
+    decrypt_encrypted_payload,
+    deduplicate_roots,
+    parse_infection_marker,
+)
 from odyssey.antivirus.signatures import SignatureDatabase
 from odyssey.constants import (
     DEFAULT_QUARANTINE_DIR,
@@ -21,55 +27,13 @@ from odyssey.constants import (
     SUPPORTED_EXTENSIONS,
 )
 from odyssey.crypto.detector import detect_cipher
-from odyssey.crypto.registry import create_cipher, create_cipher_from_metadata
 from odyssey.documents.processor import DocumentProcessor
 from odyssey.logging_utils import EventLogger, calculate_sha256, utc_now_iso
 from odyssey.models import ScanReport, ThreatFinding, ThreatSeverity
 
-_CIPHER_META_RE = re.compile(r"Cipher-Metadata:\s*(\{.*?\})")
-_CODE_EXTENSIONS: frozenset[str] = frozenset(
-    {
-        ".py",
-        ".js",
-        ".ts",
-        ".jsx",
-        ".tsx",
-        ".css",
-        ".html",
-        ".htm",
-        ".xml",
-        ".json",
-        ".yaml",
-        ".yml",
-        ".toml",
-        ".ini",
-        ".cfg",
-        ".sql",
-        ".sh",
-        ".bat",
-        ".ps1",
-        ".c",
-        ".cpp",
-        ".cs",
-        ".h",
-        ".java",
-        ".go",
-        ".rs",
-        ".rb",
-        ".php",
-    }
-)
+__all__ = ["AntivirusScanner", "deduplicate_roots"]
 
-
-def deduplicate_roots(directories: list[Path]) -> list[Path]:
-    """Resolve directories and eliminate overlapping child paths."""
-    resolved = sorted({d.resolve() for d in directories if d.exists() and d.is_dir()})
-    unique: list[Path] = []
-    for candidate in resolved:
-        if any(candidate.is_relative_to(existing) for existing in unique):
-            continue
-        unique.append(candidate)
-    return unique
+ProgressCallback = Callable[[int, str], None]
 
 
 class AntivirusScanner:
@@ -93,7 +57,13 @@ class AntivirusScanner:
     def logger(self) -> EventLogger:
         return self._logger
 
-    def scan(self, directories: list[Path]) -> ScanReport:
+    def scan(
+        self,
+        directories: list[Path],
+        *,
+        progress_cb: ProgressCallback | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> ScanReport:
         """Scan one or more directories without duplicate traversal or stale stats."""
         roots = deduplicate_roots(directories)
         report = ScanReport(
@@ -103,42 +73,70 @@ class AntivirusScanner:
         start_mono = time.monotonic()
 
         self._logger.log(f"Starting scan across {len(roots)} root(s)", "INFO")
-        seen_files: set[Path] = set()
+        if progress_cb is not None:
+            progress_cb(5, f"Discovering files across {len(roots)} root(s)...")
 
-        for root in roots:
-            self._walk_root(root, seen_files, report)
+        files_to_scan = self._collect_files(roots, cancel_event)
+        if cancel_event is not None and cancel_event.is_set():
+            report.cancelled = True
+            report.duration_seconds = time.monotonic() - start_mono
+            self._logger.log("Scan cancelled during file discovery.", "WARNING")
+            return report
+
+        total = len(files_to_scan)
+        step = max(1, total // 40)
+        for idx, file_path in enumerate(files_to_scan, 1):
+            if cancel_event is not None and cancel_event.is_set():
+                report.cancelled = True
+                self._logger.log(
+                    f"Scan cancelled after {report.files_scanned}/{total} file(s).",
+                    "WARNING",
+                )
+                break
+            self._scan_file(file_path, report)
+            if progress_cb is not None and (idx == total or idx % step == 0):
+                pct = 10 + int((idx / total) * 88)
+                progress_cb(pct, f"Scanning {idx}/{total}: {file_path.name}")
 
         report.duration_seconds = time.monotonic() - start_mono
-        self._logger.log(
-            f"Scan finished in {report.duration_seconds:.2f}s: "
-            f"files={report.files_scanned}, findings={report.threats_detected}",
-            "SUCCESS",
-        )
+        if not report.cancelled:
+            self._logger.log(
+                f"Scan finished in {report.duration_seconds:.2f}s: "
+                f"files={report.files_scanned}, findings={report.threats_detected}",
+                "SUCCESS",
+            )
         return report
 
-    def _walk_root(self, root: Path, seen_files: set[Path], report: ScanReport) -> None:
-        for dirpath, dirnames, filenames in os.walk(root):
-            current = Path(dirpath).resolve()
-            # Prune quarantine and internal snapshot directories cleanly
-            dirnames[:] = [
-                d
-                for d in sorted(dirnames)
-                if d != SNAPSHOT_DIR_NAME
-                and not (current / d).is_symlink()
-                and (current / d).resolve() != self._quarantine_dir
-            ]
-
-            for filename in sorted(filenames):
-                if filename == SANDBOX_MARKER_FILE:
-                    continue
-                file_path = current / filename
-                if file_path.is_symlink() or not file_path.is_file():
-                    continue
-                resolved = file_path.resolve()
-                if resolved in seen_files:
-                    continue
-                seen_files.add(resolved)
-                self._scan_file(resolved, report)
+    def _collect_files(
+        self,
+        roots: list[Path],
+        cancel_event: threading.Event | None,
+    ) -> list[Path]:
+        seen_files: set[Path] = set()
+        ordered: list[Path] = []
+        for root in roots:
+            for dirpath, dirnames, filenames in os.walk(root):
+                if cancel_event is not None and cancel_event.is_set():
+                    return ordered
+                current = Path(dirpath).resolve()
+                dirnames[:] = [
+                    d
+                    for d in sorted(dirnames)
+                    if d != SNAPSHOT_DIR_NAME
+                    and not (current / d).is_symlink()
+                    and (current / d).resolve() != self._quarantine_dir
+                ]
+                for filename in sorted(filenames):
+                    if filename == SANDBOX_MARKER_FILE:
+                        continue
+                    file_path = current / filename
+                    if file_path.is_symlink() or not file_path.is_file():
+                        continue
+                    resolved = file_path.resolve()
+                    if resolved not in seen_files:
+                        seen_files.add(resolved)
+                        ordered.append(resolved)
+        return ordered
 
     def scan_single_file(self, file_path: Path, report: ScanReport) -> None:
         """Scan a single resolved file and append findings to report."""
@@ -251,7 +249,6 @@ class AntivirusScanner:
         infection_markers = self._signatures.find_infection_markers(text)
         if infection_markers:
             if infected_copy_idx is not None:
-                # Merge content indicators into existing infected_copy finding (no duplicate count)
                 report.findings[infected_copy_idx] = replace(
                     report.findings[infected_copy_idx],
                     indicators=infection_markers,
@@ -297,7 +294,7 @@ class AntivirusScanner:
 
         if not detected_for_file:
             heuristic = detect_cipher(text)
-            skip_ioc_on_code = ext in _CODE_EXTENSIONS and heuristic.cipher_name in {
+            skip_ioc_on_code = ext in CODE_EXTENSIONS and heuristic.cipher_name in {
                 "substitution",
                 "vigenere",
             }
@@ -324,46 +321,8 @@ class AntivirusScanner:
 
     def analyze_infection_marker(self, directory: Path) -> dict[str, Any] | None:
         """Parse `.odyssey_infection_marker` JSON metadata if present."""
-        marker_path = directory / INFECTION_MARKER_FILE
-        if not marker_path.is_file():
-            return None
-        try:
-            if marker_path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
-                return None
-            data = json.loads(marker_path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                return None
-            self._logger.log(f"Analyzed infection marker in {directory.name}", "DETECTION")
-            return data
-        except (OSError, ValueError) as exc:
-            self._logger.log(f"Failed parsing infection marker: {exc}", "WARNING")
-            return None
+        return parse_infection_marker(directory, self._logger)
 
     def analyze_encrypted_payload(self, directory: Path) -> dict[str, Any] | None:
         """Decrypt and parse `odyssey_encrypted_payload.dat` across all supported ciphers."""
-        payload_path = directory / ENCRYPTED_PAYLOAD_FILE
-        if not payload_path.is_file():
-            return None
-        try:
-            if payload_path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
-                return None
-            raw = payload_path.read_text(encoding="utf-8", errors="replace")
-            meta_match = _CIPHER_META_RE.search(raw)
-            if meta_match:
-                cipher = create_cipher_from_metadata(json.loads(meta_match.group(1)))
-            else:
-                cipher = create_cipher("rot13")
-
-            body_lines = [line for line in raw.splitlines() if not line.strip().startswith("<!--")]
-            decrypted = cipher.decrypt("\n".join(body_lines).strip())
-            parsed = json.loads(decrypted)
-            if not isinstance(parsed, dict):
-                return None
-            self._logger.log(
-                f"Decrypted payload using {cipher.name.upper()} in {directory.name}",
-                "CRYPTO",
-            )
-            return parsed
-        except Exception as exc:
-            self._logger.log(f"Failed decrypting payload: {exc}", "WARNING")
-            return None
+        return decrypt_encrypted_payload(directory, self._logger)

@@ -1,9 +1,12 @@
-.PHONY: install verify format lint typecheck test report-pdf defense-deck clean
+.PHONY: install install-packaging verify format lint typecheck test coverage report-pdf defense-deck clean
 
 PYTHON ?= uv run --no-sync python
 
 install:
 	uv pip install -e ".[dev,documents,gui]"
+
+install-packaging:
+	uv pip install -e ".[documents,gui,packaging]"
 
 verify:
 	QT_QPA_PLATFORM=offscreen $(PYTHON) scripts/verify.py
@@ -19,6 +22,9 @@ typecheck:
 
 test:
 	QT_QPA_PLATFORM=offscreen uv run --no-sync pytest -W error -v
+
+coverage:
+	QT_QPA_PLATFORM=offscreen uv run --no-sync pytest -W error --cov=odyssey --cov-report=term-missing
 
 report-pdf:
 	$(PYTHON) scripts/build_report_pdf.py

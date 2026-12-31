@@ -17,7 +17,7 @@ if (Test-Path $VenvBin) {
 } elseif (Get-Command odyssey-lab -ErrorAction SilentlyContinue) {
     & odyssey-lab @PassThruArgs
 } elseif (Get-Command uv -ErrorAction SilentlyContinue) {
-    & uv run odyssey-lab @PassThruArgs
+    & uv run --extra gui --extra documents odyssey-lab @PassThruArgs
 } else {
     & python -m odyssey @PassThruArgs
 }

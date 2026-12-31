@@ -15,12 +15,21 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from odyssey.antivirus.watcher import WatchEvent
 from odyssey.assets import get_icon_png_path
 from odyssey.config import UserPreferences, load_preferences, save_preferences
 from odyssey.constants import APP_NAME, APP_VERSION
 from odyssey.gui.palettes import THEME_ORDER, THEMES, ThemePalette
-from odyssey.models import RecoveryReport, ScanReport, SimulationConfig, SimulationReport
+from odyssey.models import SimulationConfig
+from odyssey.qt_gui._window_state import (
+    apply_saved_settings,
+    handle_recovery_done,
+    handle_scan_done,
+    handle_sim_done,
+    handle_watch_event,
+    handle_watch_stopped,
+    record_sandbox_path,
+    refresh_recent_combo,
+)
 from odyssey.qt_gui.chrome import VIEW_ORDER, SidebarWidget, StatusBarWidget, TopBarWidget
 from odyssey.qt_gui.command_palette import (
     CommandPaletteDialog,
@@ -96,11 +105,11 @@ class OdysseyQtWindow(QMainWindow):
         w = self._worker
         w.log_emitted.connect(lambda lvl, msg: self.scanner_view.append_log(lvl, msg))
         w.progress_changed.connect(lambda pct, msg: self._status_bar.set_progress(pct, msg))
-        w.scan_completed.connect(self._on_scan_done)
-        w.recovery_completed.connect(self._on_recovery_done)
-        w.simulation_completed.connect(self._on_sim_done)
-        w.watch_event_received.connect(self._on_watch_event)
-        w.watch_stopped.connect(self._on_watch_stopped)
+        w.scan_completed.connect(lambda rep: handle_scan_done(self, rep))
+        w.recovery_completed.connect(lambda rec: handle_recovery_done(self, rec))
+        w.simulation_completed.connect(lambda sim: handle_sim_done(self, sim))
+        w.watch_event_received.connect(lambda ev: handle_watch_event(self, ev))
+        w.watch_stopped.connect(lambda: handle_watch_stopped(self))
         w.error_occurred.connect(lambda m: self._notify("Operation Error", m, "error"))
         w.busy_changed.connect(self._on_busy)
 
@@ -145,8 +154,9 @@ class OdysseyQtWindow(QMainWindow):
 
         self._status_bar = StatusBarWidget(self._palette)
         self._status_bar.command_palette_requested.connect(self.open_command_palette)
+        self._status_bar.cancel_requested.connect(self._on_cancel_requested)
         outer.addWidget(self._status_bar)
-        self._refresh_recent_combo()
+        refresh_recent_combo(self)
 
     def _build_views(self) -> None:
         built = build_qt_views(
@@ -247,7 +257,6 @@ class OdysseyQtWindow(QMainWindow):
         self.top_bar.apply_palette(pal)
         self._status_bar.apply_palette(pal)
         self.toasts.apply_palette(pal)
-
         for view in self._views.values():
             if hasattr(view, "apply_palette"):
                 view.apply_palette(pal)
@@ -274,21 +283,9 @@ class OdysseyQtWindow(QMainWindow):
         self.apply_theme(self._theme_key)
         self._status_bar.set_status(f"Text scale: {int(self._font_scale * 100)}%")
 
-    def _refresh_recent_combo(self) -> None:
-        paths = list(
-            dict.fromkeys([self._prefs.preferred_sandbox_dir, *self._prefs.recent_sandbox_dirs])
-        )
-        self.top_bar.set_recent_paths(paths)
-
-    def _record_sandbox_path(self, path: Path | str) -> None:
-        self._prefs.record_sandbox(path)
-        save_preferences(self._prefs, self._config_path)
-        self._refresh_recent_combo()
-        self.settings_view.sync_sandbox_dir(self._prefs.preferred_sandbox_dir)
-
     def _on_recent_selected(self, chosen: str) -> None:
         self.top_bar.set_target_text(chosen)
-        self._record_sandbox_path(chosen)
+        record_sandbox_path(self, chosen)
         self.inspector_view.refresh()
         self._notify("Sandbox Selected", f"Active sandbox: {Path(chosen).name}", "info")
 
@@ -302,51 +299,18 @@ class OdysseyQtWindow(QMainWindow):
         )
         if chosen:
             self.top_bar.set_target_text(chosen)
-            self._record_sandbox_path(chosen)
+            record_sandbox_path(self, chosen)
             self.inspector_view.refresh()
             self._notify("Sandbox Saved", f"Remembered {Path(chosen).name}.", "success")
 
-    def _apply_motion_prefs(self) -> None:
-        rm = self._prefs.reduce_motion
-        self._stack.reduce_motion = self.sidebar.reduce_motion = self.scanner_view.reduce_motion = (
-            rm
-        )
-        self.cipher_view.set_reduce_motion(rm)
-        self.settings_view.set_reduce_motion(rm)
-        self.toasts.enabled, self.toasts.reduce_motion = self._prefs.notifications_enabled, rm
-        self._status_bar.set_spinning(
-            self._worker.is_busy or self._worker.is_watching, reduce_motion=rm
-        )
-
     def _save_settings(self, updated: UserPreferences, *, notify: bool = True) -> None:
-        updated.recent_sandbox_dirs = list(self._prefs.recent_sandbox_dirs)
-        updated.sidebar_collapsed = self._prefs.sidebar_collapsed
-        updated.record_sandbox(updated.preferred_sandbox_dir)
-        self._prefs = updated
-        save_preferences(self._prefs, self._config_path)
-        self.top_bar.set_target_text(self._prefs.preferred_sandbox_dir)
-        self._refresh_recent_combo()
-        self._apply_motion_prefs()
-        self._font_scale = self._prefs.font_scale
-        self.sidebar.set_font_scale(self._font_scale)
-        self.apply_theme(self._prefs.theme)
-        self._worker.set_quarantine_dir(Path(self._prefs.quarantine_dir))
-        self.quarantine_view.set_quarantine(self._worker.quarantine)
-        self.scanner_view.set_default_view_mode(self._prefs.report_view_mode)
-        self.simulator_view.set_defaults(
-            cipher=self._prefs.default_cipher,
-            mode=self._prefs.default_mode,
-            recursive=self._prefs.recursive_default,
-            view_mode=self._prefs.report_view_mode,
-        )
-        if notify:
-            self._notify("Settings Saved", "Preferences persisted for future sessions.", "success")
+        apply_saved_settings(self, updated, notify=notify)
 
     def _reset_settings(self) -> None:
         self._prefs = UserPreferences()
         self.sidebar.set_collapsed(False, animate=False)
         self.settings_view.load_from_prefs(self._prefs)
-        self._save_settings(self._prefs, notify=False)
+        apply_saved_settings(self, self._prefs, notify=False)
         self._notify("Settings Reset", "Restored default Odyssey preferences.", "info")
 
     def _notify(self, title: str, message: str, level: str = "info") -> None:
@@ -359,6 +323,10 @@ class OdysseyQtWindow(QMainWindow):
         self._notify("Busy", "Wait for the active operation to complete.", "info")
         return True
 
+    def _on_cancel_requested(self) -> None:
+        if self._worker.cancel_active():
+            self._notify("Cancelling", "Stopping active operation safely...", "info")
+
     def _on_scan(self) -> None:
         if self._guard_busy():
             return
@@ -366,7 +334,7 @@ class OdysseyQtWindow(QMainWindow):
         if not target.is_dir():
             self._notify("Directory Missing", f"Sandbox not found: {target}", "warning")
             return
-        self._record_sandbox_path(target)
+        record_sandbox_path(self, target)
         self._worker.start_scan([target])
 
     def _on_recover(self) -> None:
@@ -386,7 +354,7 @@ class OdysseyQtWindow(QMainWindow):
     def _on_run_sim(self, config: SimulationConfig, init_sandbox: bool) -> None:
         if self._guard_busy():
             return
-        self._record_sandbox_path(config.target_dir)
+        record_sandbox_path(self, config.target_dir)
         self._worker.start_simulation(config, init_sandbox=init_sandbox)
 
     def _on_toggle_watch(self) -> None:
@@ -408,55 +376,10 @@ class OdysseyQtWindow(QMainWindow):
     def _on_busy(self, busy: bool) -> None:
         self.scanner_view.set_busy(busy)
         self.simulator_view.set_busy(busy)
+        self._status_bar.set_cancellable(busy)
         self._status_bar.set_spinning(
             busy or self._worker.is_watching, reduce_motion=self._prefs.reduce_motion
         )
-
-    def _on_scan_done(self, report: ScanReport) -> None:
-        self._last_finding_count = report.threats_detected
-        self.scanner_view.display_report(report)
-        self.sidebar.set_badge("scanner", report.threats_detected, live=self._worker.is_watching)
-        self.top_bar.refresh_sandbox_status()
-        self.inspector_view.refresh()
-        lvl = "warning" if report.threats_detected > 0 else "success"
-        msg = f"Scanned {report.files_scanned} file(s); {report.threats_detected} finding(s)."
-        self._notify("Scan Complete", msg, lvl)
-
-    def _on_recovery_done(self, rec: RecoveryReport) -> None:
-        self._last_finding_count = 0
-        self.scanner_view.clear_results()
-        self.sidebar.set_badge("scanner", 0, live=self._worker.is_watching)
-        self.quarantine_view.refresh()
-        self.top_bar.refresh_sandbox_status()
-        self.inspector_view.refresh()
-        snap = rec.snapshot_files_restored
-        quar = rec.files_quarantined
-        self._notify(
-            "Recovery Complete", f"Restored {snap} snapshot(s), quarantined {quar}.", "success"
-        )
-
-    def _on_sim_done(self, sim_rep: SimulationReport) -> None:
-        self.simulator_view.display_report(sim_rep)
-        self.top_bar.refresh_sandbox_status()
-        self.inspector_view.refresh()
-        cnt = sim_rep.files_encrypted
-        self._notify(
-            "Simulation Complete",
-            f"Created {cnt} encrypted artifact(s) ({sim_rep.cipher_name.upper()}).",
-            "success",
-        )
-
-    def _on_watch_event(self, event: WatchEvent) -> None:
-        self.scanner_view.append_watch_event(event)
-        if event.threats_found > 0:
-            name = Path(event.file_path).name
-            self._notify("Threat Detected", f"{name}: {event.summary}", "warning")
-
-    def _on_watch_stopped(self) -> None:
-        self.scanner_view.set_watching(False)
-        self.sidebar.set_badge("scanner", self._last_finding_count, live=False)
-        self._status_bar.set_spinning(self._worker.is_busy, reduce_motion=self._prefs.reduce_motion)
-        self._status_bar.set_status("Ready")
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

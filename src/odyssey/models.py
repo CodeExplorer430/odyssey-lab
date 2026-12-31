@@ -99,6 +99,7 @@ class SimulationReport:
     document_types_processed: dict[str, int] = field(default_factory=dict)
     generated_artifacts: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    cancelled: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize simulation report to dictionary."""
@@ -152,6 +153,7 @@ class ScanReport:
     marker_metadata: dict[str, Any] | None = None
     decrypted_payload: dict[str, Any] | None = None
     errors: list[str] = field(default_factory=list)
+    cancelled: bool = False
 
     @property
     def threats_detected(self) -> int:
@@ -174,6 +176,7 @@ class ScanReport:
             "marker_metadata": self.marker_metadata,
             "decrypted_payload": self.decrypted_payload,
             "errors": self.errors,
+            "cancelled": self.cancelled,
         }
 
 
@@ -210,6 +213,7 @@ class RecoveryReport:
     files_quarantined: int = 0
     verified_hashes: int = 0
     errors: list[str] = field(default_factory=list)
+    cancelled: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize recovery report."""

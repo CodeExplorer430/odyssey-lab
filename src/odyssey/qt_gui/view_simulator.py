@@ -22,10 +22,11 @@ from odyssey.constants import APP_NAME, DEFAULT_SUBSTITUTION_KEYWORD, EDUCATIONA
 from odyssey.crypto.registry import SUPPORTED_CIPHERS, create_cipher
 from odyssey.gui.friendly_labels import CIPHER_DESCRIPTIONS, cipher_label
 from odyssey.gui.palettes import ThemePalette
-from odyssey.models import SimulationConfig, SimulationMode, SimulationReport
+from odyssey.models import EnvironmentStatus, SimulationConfig, SimulationMode, SimulationReport
 from odyssey.qt_gui.controls import ModernCheckBox, SegmentedBar, StyledComboBox
 from odyssey.qt_gui.icons import make_icon
 from odyssey.qt_gui.summary_panel import VisualSummaryPanel
+from odyssey.safety.environment import detect_virtual_environment
 from odyssey.safety.sandbox import SandboxGuard, SandboxSecurityError
 from odyssey.simulator.artifacts import seed_sample_files
 
@@ -46,6 +47,7 @@ class SimulatorView(QWidget):
         get_target: Callable[[], Path],
         on_run: Callable[[SimulationConfig, bool], None],
         on_notify: Callable[[str, str, str], None],
+        confirm_non_vm: Callable[[EnvironmentStatus], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -53,6 +55,8 @@ class SimulatorView(QWidget):
         self._get_target = get_target
         self._on_run = on_run
         self._on_notify = on_notify
+        self._confirm_non_vm = confirm_non_vm
+        self._cached_env: EnvironmentStatus | None = None
         self._mode = default_mode
 
         root = QVBoxLayout(self)
@@ -242,11 +246,34 @@ class SimulatorView(QWidget):
         except (SandboxSecurityError, OSError) as exc:
             self._on_notify("Sandbox Blocked", str(exc), "error")
 
+    def _confirm_environment(self) -> bool:
+        if self._cached_env is None:
+            self._cached_env = detect_virtual_environment()
+        if self._cached_env.is_virtualized:
+            return True
+        if self._confirm_non_vm is not None:
+            return self._confirm_non_vm(self._cached_env)
+        reply = QMessageBox.warning(
+            self,
+            "Host Machine Safety Warning",
+            "No virtual machine or sandbox hypervisor was detected on this host.\n\n"
+            f"Target sandbox: {self._get_target()}\n"
+            "Proceed only if this is a dedicated academic test folder?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return reply == QMessageBox.StandardButton.Yes
+
     def _trigger_run(self) -> None:
         if not self._consent_cb.isChecked():
             self._on_notify("Consent Required", "Check the academic consent box first.", "warning")
             return
         if not self._validate_inline():
+            return
+        if not self._confirm_environment():
+            self._on_notify(
+                "Simulation Cancelled", "Aborted outside a detected virtual machine.", "info"
+            )
             return
         c = self._active_cipher()
         shift = int(self._shift_edit.text().strip()) if c == "caesar" else 13

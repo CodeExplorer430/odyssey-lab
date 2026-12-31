@@ -1,7 +1,7 @@
 # Spec 001 — Odyssey Security Lab Consolidation & Cross-Platform Refactor
 
 **Spec ID:** `001-odyssey-consolidation`  
-**Status:** Approved  
+**Status:** Completed (Historical v3.0 Baseline — superseded by v4.x; see `.specify/memory/constitution.md` and `CHANGELOG.md` for current v4.2.0 architecture)  
 **Source Authority:** NTC PC7 PDF (`docs/reference/ntc-pc7-ias1-project-specification.pdf`) & User Decisions (2026-12-29)
 
 ## 1. Requirements Traceability

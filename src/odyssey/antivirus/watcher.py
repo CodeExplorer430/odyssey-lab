@@ -66,26 +66,34 @@ class SandboxWatcher:
         state: dict[Path, tuple[int, int]] = {}
         if not self._target.is_dir():
             return state
-        for dirpath, dirnames, filenames in os.walk(self._target):
-            current = Path(dirpath).resolve()
-            dirnames[:] = [
-                d
-                for d in sorted(dirnames)
-                if d != SNAPSHOT_DIR_NAME
-                and not (current / d).is_symlink()
-                and (current / d).resolve() != self._quarantine_dir
-            ]
-            for name in sorted(filenames):
-                if name == SANDBOX_MARKER_FILE:
-                    continue
-                fpath = current / name
-                if fpath.is_symlink():
-                    continue
+        stack: list[Path] = [self._target]
+        while stack:
+            current = stack.pop()
+            try:
+                with os.scandir(current) as it:
+                    entries = sorted(it, key=lambda e: e.name)
+            except OSError:
+                continue
+            subdirs: list[Path] = []
+            for entry in entries:
+                name = entry.name
                 try:
-                    stat = fpath.stat()
-                    state[fpath] = (stat.st_mtime_ns, stat.st_size)
+                    if entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        if name == SNAPSHOT_DIR_NAME:
+                            continue
+                        sub_path = Path(entry.path).resolve()
+                        if sub_path != self._quarantine_dir:
+                            subdirs.append(sub_path)
+                        continue
+                    if name == SANDBOX_MARKER_FILE or not entry.is_file(follow_symlinks=False):
+                        continue
+                    stat = entry.stat(follow_symlinks=False)
+                    state[Path(entry.path)] = (stat.st_mtime_ns, stat.st_size)
                 except OSError:
                     continue
+            stack.extend(reversed(subdirs))
         return state
 
     def seed_baseline(self) -> int:

@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/CodeExplorer430/odyssey-lab/actions/workflows/ci.yml"><img src="https://github.com/CodeExplorer430/odyssey-lab/actions/workflows/ci.yml/badge.svg" alt="Verify Odyssey Security Lab CI" /></a>
-  <a href="https://github.com/CodeExplorer430/odyssey-lab/releases/tag/v4.1.3"><img src="https://img.shields.io/badge/release-v4.1.3-d4af37?style=flat" alt="Release v4.1.3" /></a>
+  <a href="https://github.com/CodeExplorer430/odyssey-lab/releases/tag/v4.2.0"><img src="https://img.shields.io/badge/release-v4.2.0-d4af37?style=flat" alt="Release v4.2.0" /></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat" alt="Python 3.10+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14b8a6?style=flat" alt="MIT License" /></a>
 </p>

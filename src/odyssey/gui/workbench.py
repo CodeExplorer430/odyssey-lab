@@ -1,4 +1,4 @@
-"""Left Sidebar Navigation Dashboard for Odyssey Security Lab."""
+"""Left Sidebar Navigation Dashboard for Odyssey Security Lab (Tkinter fallback)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from odyssey.config import UserPreferences, load_preferences, save_preferences
 from odyssey.constants import APP_NAME, APP_VERSION
+from odyssey.gui._workbench_events import dispatch_tk_event
 from odyssey.gui.animations import MotionManager
 from odyssey.gui.chrome import (
     ContextHeaderBar,
@@ -21,15 +22,9 @@ from odyssey.gui.controller import GuiController
 from odyssey.gui.controls import PopupRegistry
 from odyssey.gui.feedback import ToastManager
 from odyssey.gui.sidebar import VIEW_ORDER, VIEW_TITLES, NavigationSidebar
-from odyssey.gui.tab_about import AboutTab
-from odyssey.gui.tab_cipher_lab import CipherLabTab
-from odyssey.gui.tab_inspector import InspectorTab
-from odyssey.gui.tab_quarantine import QuarantineTab
-from odyssey.gui.tab_scanner import ScannerTab
-from odyssey.gui.tab_settings import SettingsView
-from odyssey.gui.tab_simulator import SimulatorTab
 from odyssey.gui.theme import THEME_ORDER, THEMES, ThemePalette, apply_ttk_theme
-from odyssey.models import RecoveryReport, ScanReport, SimulationConfig, SimulationReport
+from odyssey.gui.views_factory import build_tk_views
+from odyssey.models import SimulationConfig
 
 _SANDBOX_AWARE_VIEWS: frozenset[str] = frozenset({"scanner", "simulator", "inspector"})
 
@@ -94,7 +89,9 @@ class OdysseyWorkbenchGUI:
         return self._root
 
     def _build_layout(self) -> None:
-        self._status_bar = StatusBar(self._root, palette=self._palette)
+        self._status_bar = StatusBar(
+            self._root, palette=self._palette, on_cancel=self._on_cancel_requested
+        )
         self._status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
         shell = ttk.Frame(self._root)
@@ -132,70 +129,39 @@ class OdysseyWorkbenchGUI:
         self._build_views()
 
     def _build_views(self) -> None:
-        self._scanner_tab = ScannerTab(
-            self._host,
-            palette=self._palette,
-            motion=self._motion,
-            registry=self._popup_registry,
-            default_view_mode=self._prefs.report_view_mode,
-            on_scan=self._on_scan,
-            on_recover=self._on_recover,
-            on_toggle_watch=self._on_toggle_watch,
-            on_notify=self._notify,
-        )
-        self._quarantine_tab = QuarantineTab(
-            self._host,
-            palette=self._palette,
-            quarantine=self._controller.quarantine,
-            on_notify=self._notify,
-        )
-        self._simulator_tab = SimulatorTab(
-            self._host,
-            palette=self._palette,
-            registry=self._popup_registry,
-            default_cipher=self._prefs.default_cipher,
-            default_mode=self._prefs.default_mode,
-            default_recursive=self._prefs.recursive_default,
-            default_view_mode=self._prefs.report_view_mode,
-            get_target=self._get_target,
-            on_run_simulation=self._on_run_sim,
-            on_notify=self._notify,
-        )
-        self._cipher_tab = CipherLabTab(
-            self._host,
-            palette=self._palette,
-            motion=self._motion,
-            registry=self._popup_registry,
-            on_notify=self._notify,
-        )
-        self._inspector_tab = InspectorTab(
-            self._host,
-            palette=self._palette,
-            get_target=self._get_target,
-            on_notify=self._notify,
-        )
-        self._settings_view = SettingsView(
+        built = build_tk_views(
             self._host,
             palette=self._palette,
             prefs=self._prefs,
+            motion=self._motion,
             registry=self._popup_registry,
+            quarantine=self._controller.quarantine,
+            config_path=self._config_path,
+            get_target=self._get_target,
+            on_scan=self._on_scan,
+            on_recover=self._on_recover,
+            on_toggle_watch=self._on_toggle_watch,
+            on_inspect_cipher=self._open_in_cipher_lab,
+            on_run_sim=self._on_run_sim,
+            on_sandbox_initialized=self._header_bar.refresh_sandbox_status,
             on_preview_theme=self.set_theme,
             on_preview_scale=self._set_font_scale,
-            on_save=self._save_settings,
-            on_reset=self._reset_settings,
-            config_path=self._config_path,
+            on_save_settings=self._save_settings,
+            on_reset_settings=self._reset_settings,
+            on_notify=self._notify,
         )
-        self._about_tab = AboutTab(self._host, palette=self._palette)
+        self._scanner_tab = built.scanner
+        self._quarantine_tab = built.quarantine
+        self._simulator_tab = built.simulator
+        self._cipher_tab = built.cipher
+        self._inspector_tab = built.inspector
+        self._settings_view = built.settings
+        self._about_tab = built.about
+        self._views = built.as_map()
 
-        self._views = {
-            "scanner": self._scanner_tab,
-            "quarantine": self._quarantine_tab,
-            "simulator": self._simulator_tab,
-            "cipher_lab": self._cipher_tab,
-            "inspector": self._inspector_tab,
-            "settings": self._settings_view,
-            "about": self._about_tab,
-        }
+    def _open_in_cipher_lab(self, ciphertext: str, source_name: str) -> None:
+        self.select_view("cipher_lab")
+        self._cipher_tab.load_ciphertext(ciphertext, source_name)
 
     def _bind_shortcuts(self) -> None:
         bind_tk_shortcuts(
@@ -235,6 +201,7 @@ class OdysseyWorkbenchGUI:
             ),
             selected=self._prefs.preferred_sandbox_dir,
         )
+        self._header_bar.refresh_sandbox_status()
         self._settings_view.sync_sandbox_dir(self._prefs.preferred_sandbox_dir)
 
     def _select_recent_sandbox(self, path_str: str) -> None:
@@ -273,14 +240,16 @@ class OdysseyWorkbenchGUI:
         self._status_bar.apply_palette(pal)
         self._header_bar.apply_palette(pal, self._font_scale)
         self._toasts.apply_palette(pal, self._font_scale)
-
-        self._scanner_tab.apply_theme(pal, self._font_scale)
-        self._quarantine_tab.apply_theme(pal, self._font_scale)
-        self._simulator_tab.apply_theme(pal, self._font_scale)
-        self._cipher_tab.apply_theme(pal, self._font_scale)
-        self._inspector_tab.apply_theme(pal, self._font_scale)
-        self._settings_view.apply_theme(pal, self._font_scale)
-        self._about_tab.apply_theme(pal, self._font_scale)
+        for tab in (
+            self._scanner_tab,
+            self._quarantine_tab,
+            self._simulator_tab,
+            self._cipher_tab,
+            self._inspector_tab,
+            self._settings_view,
+            self._about_tab,
+        ):
+            tab.apply_theme(pal, self._font_scale)
 
     def _set_font_scale(self, scale: float) -> None:
         self._font_scale = round(max(0.9, min(1.4, scale)), 2)
@@ -337,6 +306,7 @@ class OdysseyWorkbenchGUI:
     def _set_busy(self, busy: bool) -> None:
         self._scanner_tab.set_busy(busy)
         self._simulator_tab.set_busy(busy)
+        self._status_bar.set_cancellable(busy)
         self._status_bar.set_active(
             busy or self._controller.is_watching,
             reduce_motion=self._motion.reduce_motion,
@@ -347,6 +317,10 @@ class OdysseyWorkbenchGUI:
             return False
         self._notify("Busy", "Wait for the active operation to complete.", "info")
         return True
+
+    def _on_cancel_requested(self) -> None:
+        if self._controller.cancel_active():
+            self._notify("Cancelling", "Stopping active operation safely...", "info")
 
     def _on_scan(self) -> None:
         if self._guard_busy():
@@ -400,64 +374,7 @@ class OdysseyWorkbenchGUI:
 
     def _poll_events(self) -> None:
         for event in self._controller.drain_events():
-            if event.kind == "log":
-                level, msg = event.payload
-                self._scanner_tab.append_log(str(level), str(msg))
-            elif event.kind == "progress":
-                pct, msg = event.payload
-                self._status_bar.set_progress(int(pct), str(msg))
-            elif event.kind == "status":
-                self._status_bar.set_status(str(event.payload))
-            elif event.kind == "scan_complete":
-                report: ScanReport = event.payload
-                self._scanner_tab.display_report(report)
-                self._inspector_tab.refresh()
-                lvl = "warning" if report.threats_detected > 0 else "success"
-                self._notify(
-                    "Scan Complete",
-                    f"Scanned {report.files_scanned} file(s); "
-                    f"{report.threats_detected} finding(s).",
-                    lvl,
-                )
-            elif event.kind == "recovery_complete":
-                rec: RecoveryReport = event.payload
-                self._scanner_tab.clear_results()
-                self._quarantine_tab.refresh()
-                self._inspector_tab.refresh()
-                self._notify(
-                    "Recovery Complete",
-                    f"Restored {rec.snapshot_files_restored} snapshot(s), "
-                    f"quarantined {rec.files_quarantined} threat(s).",
-                    "success",
-                )
-            elif event.kind == "sim_complete":
-                sim_rep: SimulationReport = event.payload
-                self._simulator_tab.display_report(sim_rep)
-                self._inspector_tab.refresh()
-                self._notify(
-                    "Simulation Complete",
-                    f"Created {sim_rep.files_encrypted} encrypted artifact(s) "
-                    f"({sim_rep.cipher_name.upper()}).",
-                    "success",
-                )
-            elif event.kind == "watch_event":
-                self._scanner_tab.append_watch_event(event.payload)
-                if event.payload.threats_found > 0:
-                    self._notify(
-                        "Threat Detected",
-                        f"{Path(event.payload.file_path).name}: {event.payload.summary}",
-                        "warning",
-                    )
-            elif event.kind == "watch_stopped":
-                self._scanner_tab.set_watching(False)
-                self._status_bar.set_active(
-                    self._controller.is_busy, reduce_motion=self._motion.reduce_motion
-                )
-                self._status_bar.set_status("Ready")
-            elif event.kind == "error":
-                self._notify("Operation Error", str(event.payload), "error")
-            elif event.kind == "idle":
-                self._set_busy(False)
+            dispatch_tk_event(self, event)
         self._poll_after_id = self._root.after(50, self._poll_events)
 
     def _on_close(self) -> None:

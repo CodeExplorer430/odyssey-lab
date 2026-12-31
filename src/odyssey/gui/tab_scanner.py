@@ -7,7 +7,10 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, ttk
 
+from odyssey.antivirus._recovery_helpers import DOCX_BOILERPLATE_PREFIXES
 from odyssey.antivirus.watcher import WatchEvent
+from odyssey.constants import MAX_CONTENT_SCAN_BYTES
+from odyssey.documents.processor import DocumentProcessor
 from odyssey.gui.animations import MotionManager
 from odyssey.gui.controls import PopupRegistry, SegmentedControl
 from odyssey.gui.friendly_labels import finding_label
@@ -38,13 +41,16 @@ class ScannerTab(ttk.Frame):
         on_recover: Callable[[], None],
         on_toggle_watch: Callable[[], None],
         on_notify: Callable[[str, str, str], None],
+        on_inspect_cipher: Callable[[str, str], None] | None = None,
     ) -> None:
         super().__init__(parent, padding=12)
         self._palette = palette
         self._last_report: ScanReport | None = None
         self._findings_by_iid: dict[str, ThreatFinding] = {}
+        self._selected_finding: ThreatFinding | None = None
         self._tooltips: list[Tooltip] = []
         self._on_notify = on_notify
+        self._on_inspect_cipher = on_inspect_cipher
 
         # KPI Row
         kpi_row = ttk.Frame(self)
@@ -147,6 +153,13 @@ class ScannerTab(ttk.Frame):
             sub_bar, text="Copy Selected SHA-256", command=self._copy_selected_hash
         )
         self._copy_hash_btn.pack(side=tk.RIGHT)
+        self._analyze_btn = ttk.Button(
+            sub_bar,
+            text="Analyze in Cipher Lab",
+            command=self._send_to_cipher_lab,
+            state=tk.DISABLED,
+        )
+        self._analyze_btn.pack(side=tk.RIGHT, padx=(0, 6))
 
         self._bottom_stack = ttk.Frame(bottom_box)
         self._bottom_stack.pack(fill=tk.BOTH, expand=True)
@@ -214,6 +227,8 @@ class ScannerTab(ttk.Frame):
     def clear_results(self) -> None:
         """Reset KPI cards, table rows, and detail viewer after recovery completes."""
         self._last_report = None
+        self._selected_finding = None
+        self._analyze_btn.config(state=tk.DISABLED)
         for card in self._cards:
             card.set_value(0)
         for item in self._tree.get_children():
@@ -268,8 +283,47 @@ class ScannerTab(ttk.Frame):
             return
         finding = self._findings_by_iid.get(sel[0])
         if finding is not None:
+            self._selected_finding = finding
+            can_analyze = self._on_inspect_cipher is not None and finding.finding_type in {
+                "encrypted_file",
+                "heuristic_cipher",
+            }
+            self._analyze_btn.config(state=tk.NORMAL if can_analyze else tk.DISABLED)
             self._panel_seg.set_value("details", notify=True)
             self._viewer.set_data(finding.to_dict(), title="Selected Finding Details")
+
+    def _send_to_cipher_lab(self) -> None:
+        if self._selected_finding is None or self._on_inspect_cipher is None:
+            return
+        path = Path(self._selected_finding.file_path)
+        try:
+            if path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
+                self._on_notify(
+                    "File Too Large",
+                    f"{path.name} exceeds the Cipher Lab inspection size cap.",
+                    "warning",
+                )
+                return
+        except OSError as exc:
+            self._on_notify("Cannot Analyze", str(exc), "warning")
+            return
+        text, err = DocumentProcessor().extract_text(path)
+        if err or not text:
+            self._on_notify("Cannot Analyze", err or "No readable ciphertext found.", "warning")
+            return
+        lines = text.splitlines()
+        if self._selected_finding.finding_type == "encrypted_file":
+            for idx, line in enumerate(lines):
+                if "=" * 20 in line:
+                    lines = lines[idx + 1 :]
+                    break
+            lines = [
+                ln
+                for ln in lines
+                if not (ln.strip().startswith("<!--") or ln.startswith(DOCX_BOILERPLATE_PREFIXES))
+            ]
+        body = "\n".join(lines).strip()
+        self._on_inspect_cipher(body or text, path.name)
 
     def _copy_selected_hash(self) -> None:
         sel = self._tree.selection()

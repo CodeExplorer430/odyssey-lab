@@ -1,4 +1,6 @@
-# Acceptance & Gate Checklist — Spec 001
+# Acceptance & Gate Checklist — Spec 001 (Historical v3.0 Archive)
+
+> **Archive Note**: This checklist captures the original v3.0 consolidation baseline (33 tests). For current v4.2.0 verification gates and 3-OS release status, see `CHANGELOG.md` and `.specify/memory/constitution.md`.
 
 ## Gate A: Ready for Implementation
 - [x] User approved consolidation scope, naming (`odyssey-lab`), safety modes, 4 ciphers, v4.0 governance, and dropping legacy root shims.

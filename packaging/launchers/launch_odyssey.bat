@@ -12,7 +12,7 @@ if %ERRORLEVEL%==0 (
 )
 where uv >nul 2>nul
 if %ERRORLEVEL%==0 (
-    uv run odyssey-lab %*
+    uv run --extra gui --extra documents odyssey-lab %*
 ) else (
     python -m odyssey %*
 )
