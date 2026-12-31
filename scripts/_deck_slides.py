@@ -97,7 +97,7 @@ def slides_1_to_5(
         <tr><td>Strict virtualized containment</td>
           <td><code>SandboxGuard</code>, cross-OS VM probe, mandatory SHA-256 snapshots,
             RA 10175 scope.</td>
-          <td>72 automated tests</td></tr>
+          <td>75 automated tests</td></tr>
       </tbody>
     </table>
   </div>

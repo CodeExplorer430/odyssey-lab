@@ -119,6 +119,28 @@ class OdysseySimulator:
                 targets.append(guard.assert_confined(fpath))
         return targets
 
+    @staticmethod
+    def _load_confined_manifest(guard: SandboxGuard, manifest_path: Path) -> dict[str, Any]:
+        if not manifest_path.is_file():
+            return {}
+        try:
+            existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(existing, dict):
+            return {}
+        cleaned: dict[str, Any] = {}
+        for k, v in existing.items():
+            if not isinstance(k, str):
+                continue
+            rel = Path(k)
+            if rel.is_absolute() or ".." in rel.parts:
+                continue
+            candidate = (guard.root / rel).resolve()
+            if candidate.is_relative_to(guard.root) and candidate.is_file():
+                cleaned[k] = v
+        return cleaned
+
     def _encrypt_files(
         self,
         guard: SandboxGuard,
@@ -126,14 +148,7 @@ class OdysseySimulator:
         report: SimulationReport,
     ) -> list[Path]:
         manifest_path = guard.assert_confined(guard.root / ENCRYPTION_MANIFEST_FILE)
-        manifest: dict[str, Any] = {}
-        if manifest_path.is_file():
-            try:
-                existing = json.loads(manifest_path.read_text(encoding="utf-8"))
-                if isinstance(existing, dict):
-                    manifest = {k: v for k, v in existing.items() if (guard.root / k).is_file()}
-            except (OSError, ValueError):
-                manifest = {}
+        manifest = self._load_confined_manifest(guard, manifest_path)
 
         # Detect same-stem collisions within the same directory (e.g. notes.txt & notes.md)
         stem_counts: dict[tuple[Path, str], int] = {}
@@ -240,7 +255,8 @@ class OdysseySimulator:
         """Create cleanly separated marker-injected copies (never polluting encryption inputs)."""
         if not self._config.infect_text_files:
             return
-        manifest: dict[str, Any] = {}
+        manifest_path = guard.assert_confined(guard.root / INFECTION_MANIFEST_FILE)
+        manifest = self._load_confined_manifest(guard, manifest_path)
         for file_path in targets:
             ext = file_path.suffix.lower()
             if ext not in TEXT_EXTENSIONS or not file_path.exists():
@@ -394,13 +410,22 @@ class OdysseySimulator:
             self._logger.log(msg, "WARNING")
 
         if self._config.mode == SimulationMode.REVERSIBLE_REPLACE and targets:
-            snapshots = SnapshotManager(guard)
-            snapshots.create_snapshot(run_id, targets)
-            report.snapshot_id = run_id
-            self._logger.log(
-                f"Captured SHA-256 pre-run snapshot '{run_id}' for {len(targets)} files",
-                "INFO",
-            )
+            eligible_for_snap: list[Path] = []
+            for fp in targets:
+                try:
+                    if fp.stat().st_size <= MAX_CONTENT_SCAN_BYTES:
+                        eligible_for_snap.append(fp)
+                except OSError:
+                    continue
+            if eligible_for_snap:
+                snapshots = SnapshotManager(guard)
+                snapshots.create_snapshot(run_id, eligible_for_snap)
+                report.snapshot_id = run_id
+                self._logger.log(
+                    f"Captured SHA-256 pre-run snapshot '{run_id}' "
+                    f"for {len(eligible_for_snap)} files",
+                    "INFO",
+                )
 
         # Create marker-injected copies first while originals still exist (disjoint from encryption)
         self._create_infected_copies(guard, targets, report)

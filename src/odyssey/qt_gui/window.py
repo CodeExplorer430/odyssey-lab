@@ -29,13 +29,7 @@ from odyssey.qt_gui.command_palette import (
 )
 from odyssey.qt_gui.feedback import FadeStackedWidget, QtToastOverlay
 from odyssey.qt_gui.stylesheet import build_qss
-from odyssey.qt_gui.view_about import AboutView
-from odyssey.qt_gui.view_cipher_lab import CipherLabView
-from odyssey.qt_gui.view_inspector import InspectorView
-from odyssey.qt_gui.view_quarantine import QuarantineView
-from odyssey.qt_gui.view_scanner import ScannerView
-from odyssey.qt_gui.view_settings import SettingsView
-from odyssey.qt_gui.view_simulator import SimulatorView
+from odyssey.qt_gui.views_factory import build_qt_views
 from odyssey.qt_gui.worker import QtLabWorker
 
 
@@ -155,57 +149,34 @@ class OdysseyQtWindow(QMainWindow):
         self._refresh_recent_combo()
 
     def _build_views(self) -> None:
-        self.scanner_view = ScannerView(
+        built = build_qt_views(
             palette=self._palette,
-            default_view_mode=self._prefs.report_view_mode,
+            prefs=self._prefs,
+            quarantine=self._worker.quarantine,
+            config_path=self._config_path,
+            get_target=self._get_target,
             on_scan=self._on_scan,
             on_recover=self._on_recover,
             on_toggle_watch=self._on_toggle_watch,
+            on_run_sim=self._on_run_sim,
+            on_preview_theme=self.apply_theme,
+            on_preview_scale=self._set_font_scale,
+            on_save_settings=self._save_settings,
+            on_reset_settings=self._reset_settings,
             on_notify=self._notify,
         )
-        self.scanner_view.reduce_motion = self._prefs.reduce_motion
+        self.scanner_view = built.scanner
+        self.quarantine_view = built.quarantine
+        self.simulator_view = built.simulator
+        self.cipher_view = built.cipher
+        self.inspector_view = built.inspector
+        self.settings_view = built.settings
         self.scanner_view.inspect_in_cipher_lab.connect(self._open_in_cipher_lab)
-        self.quarantine_view = QuarantineView(
-            palette=self._palette, quarantine=self._worker.quarantine, on_notify=self._notify
-        )
         self.quarantine_view.vault_changed.connect(
             lambda cnt: self.sidebar.set_badge("quarantine", cnt)
         )
-        self.simulator_view = SimulatorView(
-            palette=self._palette,
-            default_cipher=self._prefs.default_cipher,
-            default_mode=self._prefs.default_mode,
-            default_recursive=self._prefs.recursive_default,
-            default_view_mode=self._prefs.report_view_mode,
-            get_target=self._get_target,
-            on_run=self._on_run_sim,
-            on_notify=self._notify,
-        )
         self.simulator_view.sandbox_initialized.connect(self.top_bar.refresh_sandbox_status)
-        self.cipher_view = CipherLabView(
-            palette=self._palette, on_notify=self._notify, reduce_motion=self._prefs.reduce_motion
-        )
-        self.inspector_view = InspectorView(
-            palette=self._palette, get_target=self._get_target, on_notify=self._notify
-        )
-        self.settings_view = SettingsView(
-            palette=self._palette,
-            prefs=self._prefs,
-            on_preview_theme=self.apply_theme,
-            on_preview_scale=self._set_font_scale,
-            on_save=self._save_settings,
-            on_reset=self._reset_settings,
-            config_path=self._config_path,
-        )
-        self._views = {
-            "scanner": self.scanner_view,
-            "quarantine": self.quarantine_view,
-            "simulator": self.simulator_view,
-            "cipher_lab": self.cipher_view,
-            "inspector": self.inspector_view,
-            "settings": self.settings_view,
-            "about": AboutView(palette=self._palette),
-        }
+        self._views = built.as_map()
         for key in VIEW_ORDER:
             self._stack.addWidget(self._views[key])
 

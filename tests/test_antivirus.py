@@ -269,3 +269,50 @@ def test_quarantine_security_guards_symlinks_vault_escape_and_corrupt_meta(tmp_p
         pytest.skip("Symlinks require elevated privileges")
     with pytest.raises(ValueError, match="symlink"):
         qm.quarantine_file(link, reason="symlink test")
+
+
+def test_remediator_blocks_symlink_recovered_output_and_unlock_and_purge_all(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    # 1. QuarantineManager.purge_all cleanly removes multiple records in one pass
+    qm = QuarantineManager(tmp_path / "bulk_q")
+    for idx in range(3):
+        fp = tmp_path / f"bulk_{idx}.txt"
+        fp.write_text(f"payload {idx}", encoding="utf-8")
+        qm.quarantine_file(fp, reason="bulk purge test")
+    assert qm.purge_all() == 3
+    assert qm.list_records() == []
+
+    # 2. Pre-existing symlinks at *_RECOVERED.* or unlock destination must not be followed
+    target = tmp_path / "sym_box"
+    target.mkdir()
+    outside = tmp_path / "outside_secret.txt"
+    outside.write_text("DO_NOT_OVERWRITE", encoding="utf-8")
+
+    enc = target / "notes_ODYSSEY_ENCRYPTED.txt"
+    enc.write_text(
+        "=== ENCRYPTED .TXT CONTENT ===\n"
+        "Original File: notes.txt\n"
+        "Encryption: ROT13\n"
+        f"{'=' * 50}\n"
+        f"{ROT13Cipher().encrypt('overwritten')}\n\n"
+        "<!-- ODYSSEY_LAB_V3_NTC -->\n",
+        encoding="utf-8",
+    )
+    locked = target / "ODYSSEY_LOCKED_doc.txt"
+    locked.write_text("locked data", encoding="utf-8")
+
+    rec_link = target / "notes_RECOVERED.txt"
+    unlock_link = target / "doc.txt"
+    try:
+        os.symlink(outside, rec_link)
+        os.symlink(outside, unlock_link)
+    except OSError:
+        pytest.skip("Symlinks require elevated privileges")
+
+    rep = AntivirusRemediator(quarantine=qm).recover(target)
+    assert outside.read_text(encoding="utf-8") == "DO_NOT_OVERWRITE"
+    assert enc.exists()  # Preserved because recovery write was blocked
+    assert len(rep.errors) >= 2

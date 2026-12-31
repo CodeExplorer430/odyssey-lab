@@ -3,7 +3,7 @@
 **Course**: PC7 — Information Assurance and Security 1  
 **Institution**: National Teachers College (NTC)  
 **Title**: *Code vs. Code: Creating a Simple Virus and Developing an Antivirus*  
-**Project Name**: Odyssey Security Lab (`odyssey-lab` v4.1.2)  
+**Project Name**: Odyssey Security Lab (`odyssey-lab` v4.1.3)  
 **Student / Author**: Rhence Bryan G. Tavera (BSIT)  
 **Reference Specification**: [NTC PC7 Assignment Specification (PDF)](reference/ntc-pc7-ias1-project-specification.pdf)  
 **Printable Academic PDF**: [Odyssey-Security-Lab-Project-Report.pdf](Odyssey-Security-Lab-Project-Report.pdf) (regenerated via `make report-pdf`)

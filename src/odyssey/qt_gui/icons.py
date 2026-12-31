@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QCoreApplication, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 _ICON_CACHE: dict[tuple[str, str, int], QIcon] = {}
+_HOOKED_APPS: set[int] = set()
+
+
+def clear_icon_cache() -> None:
+    """Release cached QPixmap-backed QIcons cleanly on application teardown."""
+    _ICON_CACHE.clear()
 
 
 def make_icon(name: str, color: str, size: int = 18) -> QIcon:
     """Return a cached crisp vector stroke QIcon for `name` in `color`."""
+    app = QCoreApplication.instance()
+    if app is not None and id(app) not in _HOOKED_APPS:
+        _HOOKED_APPS.add(id(app))
+        app.aboutToQuit.connect(clear_icon_cache)
+
     key = (name, color, size)
     cached = _ICON_CACHE.get(key)
     if cached is not None:

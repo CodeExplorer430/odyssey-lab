@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import shutil
 import subprocess
 import sys
@@ -17,11 +18,30 @@ def encode_png_data_uri(assets_dir: Path, filename: str) -> str:
 
 
 def find_browser() -> str | None:
-    """Locate an installed Chromium/Chrome binary for headless PDF printing."""
-    for candidate in ("google-chrome", "chromium", "chromium-browser"):
+    """Locate an installed Chromium/Chrome/Edge binary across Linux, macOS, and Windows."""
+    for candidate in ("google-chrome", "chromium", "chromium-browser", "msedge"):
         found = shutil.which(candidate)
         if found:
             return found
+    extra_paths: tuple[Path, ...] = ()
+    if sys.platform == "darwin":
+        extra_paths = (
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+            Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+        )
+    elif sys.platform.startswith("win"):
+        pf = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+        pf86 = Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
+        extra_paths = (
+            pf / "Google" / "Chrome" / "Application" / "chrome.exe",
+            pf86 / "Google" / "Chrome" / "Application" / "chrome.exe",
+            pf / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            pf86 / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        )
+    for path in extra_paths:
+        if path.is_file():
+            return str(path)
     return None
 
 

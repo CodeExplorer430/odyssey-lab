@@ -35,7 +35,13 @@ flowchart TB
     LabGUI --> Rem
     LabGUI --> Quar
     LabGUI --> Rep
+    TkGUI --> Sim
     TkGUI --> Scan
+    TkGUI --> Watch
+    TkGUI --> Rem
+    TkGUI --> Quar
+    TkGUI --> Rep
+    TkGUI --> Cfg
     SimCLI --> Sim
     AvCLI --> Scan
     AvCLI --> Watch
@@ -102,5 +108,5 @@ flowchart TD
 - **Path Confinement**: `SandboxGuard.assert_confined()` resolves every target path, walks parent segments to block symlinks, and confirms `resolved.is_relative_to(root)`.
 - **Zero Double-Pollution**: Unlike legacy v2.2 (which injected markers in-place before encrypting and deleting the same file), v3 creates disjoint marker-injected copies and clean encrypted outputs, while the remediator still strips legacy markers for backward compatibility.
 - **Thread-Safe Native Qt 6 & Tkinter GUIs**: `QtLabWorker` emits queued Qt signals (`Signal`) from daemon worker threads to `OdysseyQtWindow` on the Qt main thread, while the Tkinter fallback drains a thread-safe `queue.Queue` via `root.after(50)`.
-- **Large-File Safety Guard**: `AntivirusScanner` enforces `MAX_CONTENT_SCAN_BYTES` (5 MiB) before deep text extraction and heuristic cryptanalysis while still streaming SHA-256 hashes and checking filenames/artifacts.
+- **Large-File Safety Guard**: `AntivirusScanner` enforces `MAX_CONTENT_SCAN_BYTES` (5 MiB) before deep text extraction and heuristic cryptanalysis, skipping hashing on oversized clean files while computing streaming SHA-256 digests lazily for matched findings and checking filenames/artifacts.
 - **Cross-Platform Parity**: All path manipulation uses `pathlib.Path`, file moves across devices use `shutil.move()`, file I/O specifies `encoding="utf-8"`, and console output gracefully falls back to ASCII when running on legacy Windows `cp1252` terminals.

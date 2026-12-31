@@ -2,6 +2,13 @@
 
 All notable changes to **Odyssey Security Lab (`odyssey-lab`)** are documented here.
 
+## [4.1.3] - 2026-12-31
+
+### Fixed
+- **Safety, DoS Caps & Quarantine Efficiency**: Confined recovery output paths (`_recover_docx`, `_recover_text`) and unlock targets (`_unlock_files`) through `SandboxGuard.assert_confined()`, filtered oversized files (`> MAX_CONTENT_SCAN_BYTES`) before `SnapshotManager.create_snapshot()`, merged `INFECTION_MANIFEST_FILE` across runs and confined loaded manifest keys, added decompressed archive & char caps to DOCX/PDF/PPTX extraction and Cipher Lab handoff, optimized `QuarantineManager.purge_all()` from $O(N^2)$ to $O(N)$, and used `SYSTEMDRIVE`/`PROGRAMFILES` in Windows VM detection.
+- **Forensic Report Print & Markdown Hardening**: Overrode `:root` variables and badge/banner ink colors in HTML `@media print` (eliminating white-on-white printed KPIs), neutralized `\r`/`\n`/`` ` ``/`|` in GFM table cells and roots, and used dynamic code-fence length for `decrypted_payload`.
+- **Qt 6 & Tkinter Polish + Module Headroom**: Fixed `QtLabWorker` watch stop/restart race and late event leak, removed nested `QScrollArea` in `QuarantineView` and normalized UTC timestamps, fixed `VisualSummaryPanel` tree parent-key filtering and single-pass `JsonSyntaxHighlighter`, debounced card search with `setUpdatesEnabled` and short-circuit `FindingCard.set_selected`, cleared `QIcon` cache on `aboutToQuit`, rejected Unicode digits (`"²"`) and caught `OSError` on sandbox init, fixed Tkinter `ToastManager` `<Leave>` timer leak & `ArcSpinner` destroy guard, added disabled `TEntry` theme map, cached VM detection in Tk `InspectorTab`, fixed Tk `FrequencyChartCanvas` animation deduplication, extracted `qt_gui/views_factory.py` and `install_tk_window_icon` for clean `< 480`-line headroom, and synced docs & PDFs (`75` tests, `92` mypy files).
+
 ## [4.1.2] - 2026-12-31
 
 ### Fixed

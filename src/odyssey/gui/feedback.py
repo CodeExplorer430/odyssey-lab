@@ -33,6 +33,14 @@ class ArcSpinner(tk.Canvas):
             outline=palette.ok,
             width=2.5,
         )
+        self.bind("<Destroy>", self._on_destroy, add="+")
+
+    def _on_destroy(self, _event: tk.Event[tk.Misc]) -> None:
+        self._active = False
+        if self._after_id is not None:
+            with contextlib.suppress(tk.TclError):
+                self.after_cancel(self._after_id)
+            self._after_id = None
 
     def apply_palette(self, palette: ThemePalette) -> None:
         self._palette = palette
@@ -60,8 +68,12 @@ class ArcSpinner(tk.Canvas):
         if not self._active:
             return
         self._angle = (self._angle - 18) % 360
-        self.itemconfigure(self._arc, start=self._angle)
-        self._after_id = self.after(32, self._tick)
+        try:
+            self.itemconfigure(self._arc, start=self._angle)
+            self._after_id = self.after(32, self._tick)
+        except tk.TclError:
+            self._active = False
+            self._after_id = None
 
 
 def palette_color(palette: ThemePalette, level: str) -> str:
@@ -143,6 +155,7 @@ class ToastManager:
             activeforeground=pal.text,
             relief="flat",
             bd=0,
+            highlightthickness=0,
             padx=4,
             cursor="hand2",
             command=lambda: self._dismiss(card),
@@ -162,18 +175,38 @@ class ToastManager:
         self._container.place(relx=1.0, rely=1.0, x=-18, y=-42, anchor="se")
         self._container.lift()
 
-        def _schedule() -> None:
-            if duration_ms > 0:
-                self._timers[card] = self._root.after(duration_ms, lambda: self._dismiss(card))
-
-        def _pause(_e: tk.Event[tk.Misc]) -> None:
+        def _cancel_timer() -> None:
             tid = self._timers.pop(card, None)
             if tid is not None:
                 with contextlib.suppress(tk.TclError):
                     self._root.after_cancel(tid)
 
+        def _schedule() -> None:
+            if duration_ms <= 0 or card not in self._active_toasts:
+                return
+            _cancel_timer()
+            with contextlib.suppress(tk.TclError):
+                self._timers[card] = self._root.after(duration_ms, lambda: self._dismiss(card))
+
+        def _pause(_e: tk.Event[tk.Misc]) -> None:
+            _cancel_timer()
+
+        def _on_leave(event: tk.Event[tk.Misc]) -> None:
+            if card not in self._active_toasts:
+                return
+            try:
+                under = self._root.winfo_containing(event.x_root, event.y_root)
+            except tk.TclError:
+                return
+            cur: tk.Misc | None = under
+            while cur is not None:
+                if cur is card:
+                    return
+                cur = cur.master
+            _schedule()
+
         card.bind("<Enter>", _pause)
-        card.bind("<Leave>", lambda _e: _schedule())
+        card.bind("<Leave>", _on_leave)
         _schedule()
 
     def _dismiss(self, card: tk.Frame) -> None:

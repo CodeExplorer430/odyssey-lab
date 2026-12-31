@@ -70,6 +70,7 @@ class QtLabWorker(QObject):
         """Unsubscribe logger, stop active watcher, and suppress late signal emits."""
         with self._lock:
             self._shutting_down = True
+            self._watch_token += 1
             watcher = self._watcher
             self._watcher = None
         self._logger.unsubscribe(self._on_log)
@@ -199,7 +200,10 @@ class QtLabWorker(QObject):
             self._watcher = watcher
 
         def _on_event(event: WatchEvent) -> None:
-            self._safe_emit(self.watch_event_received, event)
+            with self._lock:
+                active = self._watch_token == my_token and not self._shutting_down
+            if active:
+                self._safe_emit(self.watch_event_received, event)
 
         def _run() -> None:
             try:
@@ -209,7 +213,7 @@ class QtLabWorker(QObject):
             finally:
                 should_emit = False
                 with self._lock:
-                    if self._watch_token == my_token:
+                    if self._watcher is watcher and self._watch_token == my_token:
                         self._watcher = None
                         should_emit = True
                 if should_emit:
@@ -221,5 +225,9 @@ class QtLabWorker(QObject):
     def stop_watch(self) -> None:
         with self._lock:
             watcher = self._watcher
+            self._watcher = None
+            if watcher is not None:
+                self._watch_token += 1
         if watcher is not None:
             watcher.stop()
+            self._safe_emit(self.watch_stopped)

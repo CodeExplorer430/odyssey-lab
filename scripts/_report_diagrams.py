@@ -105,7 +105,7 @@ def architecture_svg() -> str:
         '  <text x="674" y="222" text-anchor="middle" font-size="10.8"'
         ' font-weight="700" fill="#854D0E">Multi-Format Document Engine</text>\n'
         '  <text x="674" y="239" text-anchor="middle" font-size="8.2"'
-        ' fill="#475569">32 Text/RTF &#8226; ODT/ODS/ODP &#8226; DOCX/PDF/XLSX</text>\n'
+        ' fill="#475569">32 Text/RTF &#8226; ODT/ODS/ODP &#8226; DOCX/PDF/XLSX/PPTX</text>\n'
         "</svg>\n"
     )
 

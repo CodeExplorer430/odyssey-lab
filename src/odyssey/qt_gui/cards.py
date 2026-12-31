@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QFrame,
@@ -52,6 +52,7 @@ class FindingCard(QFrame):
         self.setObjectName("FindingCard")
         self.setProperty("selected", False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(f"{finding.severity.value} finding: {Path(finding.file_path).name}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setMinimumHeight(78)
@@ -68,6 +69,8 @@ class FindingCard(QFrame):
 
         fname = QLabel(Path(finding.file_path).name)
         fname.setStyleSheet("font-weight: 700;")
+        fname.setWordWrap(True)
+        fname.setToolTip(finding.file_path)
         top.addWidget(fname, 1)
 
         cat = QLabel(finding_label(finding.finding_type))
@@ -108,6 +111,8 @@ class FindingCard(QFrame):
         return self._finding
 
     def set_selected(self, selected: bool) -> None:
+        if bool(self.property("selected")) == selected:
+            return
         self.setProperty("selected", selected)
         self.style().unpolish(self)
         self.style().polish(self)
@@ -149,11 +154,16 @@ class FindingCardList(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(120)
+        self._search_timer.timeout.connect(self._render_cards)
+
         # Search row + Filter Chips row (generous width for both)
         self._search = QLineEdit()
         self._search.setPlaceholderText("Search findings by filename, type, or hash...")
         self._search.setClearButtonEnabled(True)
-        self._search.textChanged.connect(self._render_cards)
+        self._search.textChanged.connect(lambda _t: self._search_timer.start())
         layout.addWidget(self._search)
 
         filter_row = QHBoxLayout()
@@ -264,22 +274,26 @@ class FindingCardList(QWidget):
         clear_layout(self._cards_layout)
 
     def _render_cards(self) -> None:
-        self._clear_cards()
-        matched = [f for f in self._findings if self._matches(f)]
-        if not matched:
-            self._cards_layout.addWidget(self._build_empty_state())
-            self._cards_layout.addStretch(1)
-            return
+        self._container.setUpdatesEnabled(False)
+        try:
+            self._clear_cards()
+            matched = [f for f in self._findings if self._matches(f)]
+            if not matched:
+                self._cards_layout.addWidget(self._build_empty_state())
+                self._cards_layout.addStretch(1)
+                return
 
-        for finding in matched:
-            card = FindingCard(finding, palette=self._palette)
-            key = f"{finding.finding_type}:{finding.file_path}"
-            card.set_selected(key == self._selected_key)
-            card.clicked.connect(self._on_card_clicked)
-            card.copy_hash_requested.connect(self.copy_hash_requested.emit)
-            self._cards.append(card)
-            self._cards_layout.addWidget(card)
-        self._cards_layout.addStretch(1)
+            for finding in matched:
+                card = FindingCard(finding, palette=self._palette)
+                key = f"{finding.finding_type}:{finding.file_path}"
+                card.set_selected(key == self._selected_key)
+                card.clicked.connect(self._on_card_clicked)
+                card.copy_hash_requested.connect(self.copy_hash_requested.emit)
+                self._cards.append(card)
+                self._cards_layout.addWidget(card)
+            self._cards_layout.addStretch(1)
+        finally:
+            self._container.setUpdatesEnabled(True)
 
     def _on_card_clicked(self, finding: ThreatFinding) -> None:
         self._selected_key = f"{finding.finding_type}:{finding.file_path}"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import html
 import json
+import re
 from pathlib import Path
 
 from odyssey.assets import get_logo_svg
@@ -61,8 +62,23 @@ def export_csv_report(report: ScanReport, output_path: Path) -> Path:
     return output_path
 
 
+_BACKTICK_RUN_RE = re.compile(r"`+")
+
+
+def _sanitize_md_cell(value: str) -> str:
+    """Neutralize newlines, pipes, and backticks in GFM table cells / inline code."""
+    return value.replace("\r", " ").replace("\n", " ").replace("|", "\\|").replace("`", "\\`")
+
+
+def _markdown_fence(content: str) -> str:
+    """Return a backtick fence strictly longer than any backtick run in content."""
+    longest = max((len(m.group(0)) for m in _BACKTICK_RUN_RE.finditer(content)), default=0)
+    return "`" * max(3, longest + 1)
+
+
 def render_markdown_report(report: ScanReport) -> str:
     """Render a clean GitHub-Flavored Markdown forensic scan report."""
+    safe_roots = ", ".join(f"`{_sanitize_md_cell(r)}`" for r in report.scanned_roots) or "None"
     lines: list[str] = [
         f"# {APP_NAME} — Forensic Scan Report",
         "",
@@ -70,7 +86,7 @@ def render_markdown_report(report: ScanReport) -> str:
         f"- **Institution**: {INSTITUTION} ({COURSE_NAME})",
         f"- **Scan Timestamp**: `{report.started_at}`",
         f"- **Duration**: `{report.duration_seconds:.3f}s`",
-        f"- **Scanned Roots**: {', '.join(f'`{r}`' for r in report.scanned_roots) or 'None'}",
+        f"- **Scanned Roots**: {safe_roots}",
         "",
         "## Summary Metrics",
         "",
@@ -87,7 +103,7 @@ def render_markdown_report(report: ScanReport) -> str:
     if report.document_types_scanned:
         lines.extend(["## Document Types Scanned", "", "| Extension | Count |", "|---|---:|"])
         for ext, count in sorted(report.document_types_scanned.items()):
-            lines.append(f"| `{ext}` | {count} |")
+            lines.append(f"| `{_sanitize_md_cell(ext)}` | {count} |")
         lines.append("")
 
     lines.append("## Detailed Findings")
@@ -103,22 +119,24 @@ def render_markdown_report(report: ScanReport) -> str:
         )
         for idx, finding in enumerate(report.findings, 1):
             short_hash = (finding.file_hash or "N/A")[:16]
-            safe_path = finding.file_path.replace("|", "\\|")
-            safe_desc = finding.description.replace("|", "\\|")
+            safe_path = _sanitize_md_cell(finding.file_path)
+            safe_desc = _sanitize_md_cell(finding.description)
             lines.append(
                 f"| {idx} | **{finding.severity.value}** | `{finding.finding_type}` | "
                 f"`{safe_path}` | `{short_hash}` | {safe_desc} |"
             )
 
     if report.decrypted_payload is not None:
+        payload_json = json.dumps(report.decrypted_payload, indent=2)
+        fence = _markdown_fence(payload_json)
         lines.extend(
             [
                 "",
                 "## Decrypted Simulator Payload",
                 "",
-                "```json",
-                json.dumps(report.decrypted_payload, indent=2),
-                "```",
+                f"{fence}json",
+                payload_json,
+                fence,
             ]
         )
     lines.append("")
@@ -217,8 +235,19 @@ def render_html_report(report: ScanReport) -> str:
   pre {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
          padding: 1rem; overflow-x: auto; font-size: 0.84rem; }}
   footer {{ margin-top: 2.5rem; color: var(--muted); font-size: 0.8rem; text-align: center; }}
-  @media print {{ body {{ background: #fff; color: #111; padding: 1rem; }}
-                  header, .card, table, pre {{ background: #fff; border-color: #ccc; }} }}
+  @media print {{
+    :root {{
+      --bg: #ffffff; --surface: #ffffff; --card: #f8fafc; --border: #cbd5e1;
+      --text: #0f172a; --muted: #475569; --gold: #735004; --teal: #0b5d56;
+    }}
+    body {{ background: #ffffff; color: #0f172a; padding: 1rem; }}
+    header, .card, table, pre {{ background: #ffffff; border-color: #cbd5e1; }}
+    th {{ background: #f1f5f9; color: #0f172a; }}
+    .sev-high {{ background: #fef2f2; color: #991b1b; border-color: #b91c1c; }}
+    .sev-med {{ background: #fffbeb; color: #92400e; border-color: #b45309; }}
+    .sev-low {{ background: #f0fdfa; color: #0f766e; border-color: #0d9488; }}
+    .clean-banner {{ background: #f0fdf4; color: #166534; border-color: #15803d; }}
+  }}
 </style>
 </head>
 <body>

@@ -215,7 +215,7 @@ class SimulatorView(QWidget):
         c = self._active_cipher()
         if c == "caesar":
             raw = self._shift_edit.text().strip()
-            if not raw.isdigit() or not (1 <= int(raw) <= 25):
+            if not (raw.isascii() and raw.isdigit()) or not (1 <= int(raw) <= 25):
                 self._val_lbl.setText("Caesar shift must be a whole number between 1 and 25.")
                 return False
         if c in {"substitution", "vigenere"}:
@@ -239,7 +239,7 @@ class SimulatorView(QWidget):
                 f"Initialized {guard.root.name} ({len(created)} sample file(s) seeded).",
                 "success",
             )
-        except SandboxSecurityError as exc:
+        except (SandboxSecurityError, OSError) as exc:
             self._on_notify("Sandbox Blocked", str(exc), "error")
 
     def _trigger_run(self) -> None:

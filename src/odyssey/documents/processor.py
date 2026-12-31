@@ -195,17 +195,48 @@ class DocumentProcessor:
         except Exception as exc:
             return None, f"Error reading OpenDocument ({file_path.suffix}): {exc}"
 
+    @staticmethod
+    def _check_zip_uncompressed_cap(file_path: Path, label: str) -> str | None:
+        max_total = MAX_CONTENT_SCAN_BYTES * 4
+        try:
+            with zipfile.ZipFile(file_path, "r") as archive:
+                total = sum(info.file_size for info in archive.infolist())
+                if total > max_total:
+                    return f"{label} uncompressed archive exceeds size cap ({total} B)"
+        except zipfile.BadZipFile:
+            return None  # Let format parser report the specific error cleanly
+        except OSError as exc:
+            return f"Error reading {label}: {exc}"
+        return None
+
     def _extract_docx(self, file_path: Path) -> tuple[str | None, str | None]:
         if _DOCX is None:
             return None, "python-docx not installed"
+        cap_err = self._check_zip_uncompressed_cap(file_path, "DOCX")
+        if cap_err is not None:
+            return None, cap_err
         try:
             doc = _DOCX.Document(str(file_path))
-            lines: list[str] = [p.text for p in doc.paragraphs if p.text.strip()]
-            for table in doc.tables:
-                for row in table.rows:
-                    cells = [c.text.strip() for c in row.cells if c.text.strip()]
-                    if cells:
-                        lines.append(" | ".join(cells))
+            lines: list[str] = []
+            budget = MAX_CONTENT_SCAN_BYTES
+            for p in doc.paragraphs:
+                if p.text.strip():
+                    lines.append(p.text)
+                    budget -= len(p.text) + 1
+                    if budget <= 0:
+                        break
+            if budget > 0:
+                for table in doc.tables:
+                    for row in table.rows:
+                        cells = [c.text.strip() for c in row.cells if c.text.strip()]
+                        if cells:
+                            line = " | ".join(cells)
+                            lines.append(line)
+                            budget -= len(line) + 1
+                            if budget <= 0:
+                                break
+                    if budget <= 0:
+                        break
             return "\n".join(lines), None
         except Exception as exc:
             return None, f"Error reading DOCX: {exc}"
@@ -216,10 +247,14 @@ class DocumentProcessor:
         try:
             reader = _PYPDF.PdfReader(str(file_path))
             pages: list[str] = []
+            budget = MAX_CONTENT_SCAN_BYTES
             for page in reader.pages:
                 text = page.extract_text() or ""
                 if text.strip():
-                    pages.append(text)
+                    pages.append(text[:budget])
+                    budget -= len(text) + 1
+                    if budget <= 0:
+                        break
             return "\n".join(pages), None
         except Exception as exc:
             return None, f"Error reading PDF: {exc}"
@@ -255,32 +290,45 @@ class DocumentProcessor:
                 workbook.close()
 
     @classmethod
-    def _collect_pptx_shape_text(cls, shape: Any, lines: list[str]) -> None:
+    def _collect_pptx_shape_text(cls, shape: Any, lines: list[str], budget: list[int]) -> None:
+        if budget[0] <= 0:
+            return
         text = getattr(shape, "text", "")
         if isinstance(text, str) and text.strip():
             lines.append(text)
-        if getattr(shape, "has_table", False):
+            budget[0] -= len(text) + 1
+        if budget[0] > 0 and getattr(shape, "has_table", False):
             table = getattr(shape, "table", None)
             if table is not None:
                 for row in table.rows:
                     cells = [c.text.strip() for c in row.cells if c.text.strip()]
                     if cells:
-                        lines.append(" | ".join(cells))
+                        line = " | ".join(cells)
+                        lines.append(line)
+                        budget[0] -= len(line) + 1
+                        if budget[0] <= 0:
+                            return
         child_shapes = getattr(shape, "shapes", None)
         if child_shapes is not None:
             for child in child_shapes:
-                cls._collect_pptx_shape_text(child, lines)
+                cls._collect_pptx_shape_text(child, lines, budget)
 
     def _extract_pptx(self, file_path: Path) -> tuple[str | None, str | None]:
         if _PPTX is None:
             return None, "python-pptx not installed"
+        cap_err = self._check_zip_uncompressed_cap(file_path, "PPTX")
+        if cap_err is not None:
+            return None, cap_err
         try:
             prs = _PPTX.Presentation(str(file_path))
             lines: list[str] = []
+            budget = [MAX_CONTENT_SCAN_BYTES]
             for idx, slide in enumerate(prs.slides, 1):
+                if budget[0] <= 0:
+                    break
                 lines.append(f"=== Slide {idx} ===")
                 for shape in slide.shapes:
-                    self._collect_pptx_shape_text(shape, lines)
+                    self._collect_pptx_shape_text(shape, lines, budget)
             return "\n".join(lines), None
         except Exception as exc:
             return None, f"Error reading PPTX: {exc}"

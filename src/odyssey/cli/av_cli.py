@@ -207,7 +207,7 @@ def _run_interactive(quarantine_dir: Path) -> int:
     print(safe_console_text(f"{APP_NAME} v{APP_VERSION} — Interactive Antivirus CLI"))
     print(
         f"Document support: DOCX={caps.docx} PDF={caps.pdf} "
-        f"XLSX={caps.xlsx} PPTX={caps.pptx} TXT=True"
+        f"XLSX={caps.xlsx} PPTX={caps.pptx} ODF/RTF/TXT=True"
     )
 
     while True:

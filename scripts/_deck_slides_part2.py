@@ -114,9 +114,9 @@ def slides_6_to_10(
     <div class="cols-wide-img">
       <div class="stack">
         <div class="kpi-row kpi-2">
-          <div class="kpi"><div class="num">72 / 72</div>
+          <div class="kpi"><div class="num">75 / 75</div>
             <div class="lbl">Pytest (-W error)</div></div>
-          <div class="kpi"><div class="num">91 / 91</div>
+          <div class="kpi"><div class="num">92 / 92</div>
             <div class="lbl">Mypy --strict (0 ignores)</div></div>
           <div class="kpi"><div class="num">6 / 6</div>
             <div class="lbl">Win / macOS / Linux CI</div></div>

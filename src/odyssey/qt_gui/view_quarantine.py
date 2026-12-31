@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -24,15 +24,16 @@ from PySide6.QtWidgets import (
 from odyssey.antivirus.quarantine import QuarantineManager
 from odyssey.gui.palettes import ThemePalette
 from odyssey.models import QuarantineRecord
-from odyssey.qt_gui.controls import wrap_constrained_scroll
 from odyssey.qt_gui.feedback import clear_layout
 from odyssey.qt_gui.icons import make_icon
 
 
 def format_quarantine_timestamp(raw: str) -> str:
-    """Convert ISO-8601 quarantine timestamp to a concise human-readable label."""
+    """Convert ISO-8601 quarantine timestamp to a concise UTC human-readable label."""
     try:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc)
         return dt.strftime("%b %d, %Y  •  %H:%M UTC")
     except ValueError:
         return raw
@@ -54,10 +55,15 @@ class QuarantineCardList(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(120)
+        self._search_timer.timeout.connect(self._render)
+
         self._search = QLineEdit()
         self._search.setPlaceholderText("Filter quarantined files by name, reason, or SHA-256...")
         self._search.setClearButtonEnabled(True)
-        self._search.textChanged.connect(self._render)
+        self._search.textChanged.connect(lambda _t: self._search_timer.start())
         layout.addWidget(self._search)
 
         self._scroll = QScrollArea()
@@ -81,97 +87,107 @@ class QuarantineCardList(QWidget):
         self._render()
 
     def _render(self) -> None:
-        clear_layout(self._cards_layout)
+        self._container.setUpdatesEnabled(False)
+        try:
+            clear_layout(self._cards_layout)
 
-        needle = self._search.text().strip().lower()
-        shown = [
-            r
-            for r in self._records
-            if not needle
-            or needle in r.original_path.lower()
-            or needle in r.reason.lower()
-            or needle in r.sha256.lower()
-        ]
+            needle = self._search.text().strip().lower()
+            shown = [
+                r
+                for r in self._records
+                if not needle
+                or needle in r.original_path.lower()
+                or needle in r.reason.lower()
+                or needle in r.sha256.lower()
+            ]
 
-        if not shown:
-            empty = QFrame()
-            empty.setObjectName("EmptyCard")
-            empty.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-            box = QVBoxLayout(empty)
-            box.setContentsMargins(24, 28, 24, 28)
-            box.setSpacing(8)
-            lbl = QLabel("Quarantine Vault is Empty" if not self._records else "No Matching Items")
-            lbl.setObjectName("SectionHeading")
-            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            sub = QLabel(
-                "Run 'Recover & Clean' from Scanner & Monitor to isolate threats safely here."
-                if not self._records
-                else "Try clearing your search filter."
-            )
-            sub.setObjectName("Muted")
-            sub.setWordWrap(True)
-            sub.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-            sub.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-            box.addWidget(lbl)
-            box.addWidget(sub)
-            self._cards_layout.addWidget(empty)
+            if not shown:
+                empty = QFrame()
+                empty.setObjectName("EmptyCard")
+                empty.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+                box = QVBoxLayout(empty)
+                box.setContentsMargins(24, 28, 24, 28)
+                box.setSpacing(8)
+                lbl = QLabel(
+                    "Quarantine Vault is Empty" if not self._records else "No Matching Items"
+                )
+                lbl.setObjectName("SectionHeading")
+                lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                sub = QLabel(
+                    "Run 'Recover & Clean' from Scanner & Monitor to isolate threats safely here."
+                    if not self._records
+                    else "Try clearing your search filter."
+                )
+                sub.setObjectName("Muted")
+                sub.setWordWrap(True)
+                sub.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+                sub.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+                box.addWidget(lbl)
+                box.addWidget(sub)
+                self._cards_layout.addWidget(empty)
+                self._cards_layout.addStretch(1)
+                return
+
+            for rec in shown:
+                card = QFrame()
+                card.setObjectName("QuarantineCard")
+                card.setMinimumHeight(74)
+                row = QHBoxLayout(card)
+                row.setContentsMargins(14, 10, 14, 10)
+                row.setSpacing(12)
+
+                info = QVBoxLayout()
+                info.setSpacing(4)
+                head = QHBoxLayout()
+                head.setSpacing(8)
+                name_lbl = QLabel(Path(rec.original_path).name)
+                name_lbl.setStyleSheet("font-weight: 700;")
+                name_lbl.setWordWrap(True)
+                name_lbl.setToolTip(rec.original_path)
+                size_chip = QLabel(f"{rec.file_size} B")
+                size_chip.setObjectName("Chip")
+                sha_chip = QLabel(rec.sha256[:16])
+                sha_chip.setObjectName("MonoPill")
+                copy_btn = QPushButton()
+                copy_btn.setObjectName("Ghost")
+                copy_btn.setAccessibleName("Copy SHA-256 hash")
+                copy_btn.setIcon(make_icon("copy", self._palette.muted, 14))
+                copy_btn.setToolTip("Copy full SHA-256 digest")
+                copy_btn.setFixedSize(24, 24)
+                sha_val = rec.sha256
+                copy_btn.clicked.connect(
+                    lambda _c=False, h=sha_val: self.copy_hash_requested.emit(h)
+                )
+                head.addWidget(name_lbl, 1)
+                head.addWidget(size_chip)
+                head.addWidget(sha_chip)
+                head.addWidget(copy_btn)
+                info.addLayout(head)
+
+                ts = format_quarantine_timestamp(rec.quarantined_at)
+                sub_lbl = QLabel(f"{rec.reason}  •  {ts}")
+                sub_lbl.setObjectName("Muted")
+                sub_lbl.setWordWrap(True)
+                info.addWidget(sub_lbl)
+                row.addLayout(info, 1)
+
+                qid = rec.quarantine_id
+                rest_btn = QPushButton("Restore")
+                rest_btn.setObjectName("Primary")
+                rest_btn.setIcon(make_icon("restore", self._palette.accent_fg, 14))
+                rest_btn.clicked.connect(lambda _c=False, i=qid: self.restore_requested.emit(i))
+                row.addWidget(rest_btn)
+
+                purge_btn = QPushButton("Purge")
+                purge_btn.setObjectName("Danger")
+                purge_btn.setIcon(make_icon("trash", self._palette.high, 14))
+                purge_btn.clicked.connect(lambda _c=False, i=qid: self.purge_requested.emit(i))
+                row.addWidget(purge_btn)
+
+                self._cards_layout.addWidget(card)
             self._cards_layout.addStretch(1)
-            return
-
-        for rec in shown:
-            card = QFrame()
-            card.setObjectName("QuarantineCard")
-            card.setMinimumHeight(74)
-            row = QHBoxLayout(card)
-            row.setContentsMargins(14, 10, 14, 10)
-            row.setSpacing(12)
-
-            info = QVBoxLayout()
-            info.setSpacing(4)
-            head = QHBoxLayout()
-            head.setSpacing(8)
-            name_lbl = QLabel(Path(rec.original_path).name)
-            name_lbl.setStyleSheet("font-weight: 700;")
-            size_chip = QLabel(f"{rec.file_size} B")
-            size_chip.setObjectName("Chip")
-            sha_chip = QLabel(rec.sha256[:16])
-            sha_chip.setObjectName("MonoPill")
-            copy_btn = QPushButton()
-            copy_btn.setObjectName("Ghost")
-            copy_btn.setAccessibleName("Copy SHA-256 hash")
-            copy_btn.setIcon(make_icon("copy", self._palette.muted, 14))
-            copy_btn.setToolTip("Copy full SHA-256 digest")
-            copy_btn.setFixedSize(24, 24)
-            sha_val = rec.sha256
-            copy_btn.clicked.connect(lambda _c=False, h=sha_val: self.copy_hash_requested.emit(h))
-            head.addWidget(name_lbl)
-            head.addWidget(size_chip)
-            head.addWidget(sha_chip)
-            head.addWidget(copy_btn)
-            head.addStretch(1)
-            info.addLayout(head)
-
-            ts = format_quarantine_timestamp(rec.quarantined_at)
-            sub_lbl = QLabel(f"{rec.reason}  •  {ts}")
-            sub_lbl.setObjectName("Muted")
-            info.addWidget(sub_lbl)
-            row.addLayout(info, 1)
-
-            qid = rec.quarantine_id
-            rest_btn = QPushButton("Restore")
-            rest_btn.setObjectName("Primary")
-            rest_btn.setIcon(make_icon("restore", self._palette.accent_fg, 14))
-            rest_btn.clicked.connect(lambda _c=False, i=qid: self.restore_requested.emit(i))
-            row.addWidget(rest_btn)
-
-            purge_btn = QPushButton("Purge")
-            purge_btn.setObjectName("Danger")
-            purge_btn.setIcon(make_icon("trash", self._palette.high, 14))
-            purge_btn.clicked.connect(lambda _c=False, i=qid: self.purge_requested.emit(i))
-            row.addWidget(purge_btn)
-
-            self._cards_layout.addWidget(card)
-        self._cards_layout.addStretch(1)
+        finally:
+            self._container.setUpdatesEnabled(True)
 
 
 class QuarantineView(QWidget):
@@ -220,9 +236,13 @@ class QuarantineView(QWidget):
         self._list.copy_hash_requested.connect(self._copy_sha)
         layout.addWidget(self._list, 1)
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(wrap_constrained_scroll(content, max_width=960))
+        content.setMaximumWidth(960)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(16, 14, 16, 14)
+        outer.setSpacing(0)
+        outer.addStretch(1)
+        outer.addWidget(content, 10)
+        outer.addStretch(1)
 
         self.apply_palette(palette)
         self.refresh()

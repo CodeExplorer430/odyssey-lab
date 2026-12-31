@@ -26,6 +26,7 @@ a = Analysis(
     hiddenimports=[
         "odyssey.qt_gui",
         "odyssey.qt_gui.window",
+        "odyssey.qt_gui.views_factory",
         "odyssey.qt_gui.nav_meta",
         "odyssey.qt_gui.controls",
         "odyssey.qt_gui.command_palette",

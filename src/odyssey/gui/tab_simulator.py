@@ -184,12 +184,13 @@ class SimulatorTab(ttk.Frame):
         self._key_entry.config(
             state=tk.NORMAL if cipher in {"substitution", "vigenere"} else tk.DISABLED
         )
+        self._validate_inline()
 
     def _validate_inline(self) -> bool:
         cipher = self._cipher_dd.value
         if cipher == "caesar":
             raw = self._shift_var.get().strip()
-            if not raw.isdigit() or not (1 <= int(raw) <= 25):
+            if not (raw.isascii() and raw.isdigit()) or not (1 <= int(raw) <= 25):
                 self._validation_var.set("Caesar shift must be a whole number from 1 to 25.")
                 return False
         if cipher in {"substitution", "vigenere"}:
@@ -213,7 +214,7 @@ class SimulatorTab(ttk.Frame):
                 f"Initialized {guard.root.name} ({len(created)} sample file(s) added).",
                 "success",
             )
-        except SandboxSecurityError as exc:
+        except (SandboxSecurityError, OSError) as exc:
             self._on_notify("Sandbox Blocked", str(exc), "error")
 
     def _trigger_run(self) -> None:

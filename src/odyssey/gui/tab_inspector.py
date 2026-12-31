@@ -29,6 +29,7 @@ class InspectorTab(ttk.Frame):
         super().__init__(parent, padding=12)
         self._get_target = get_target
         self._on_notify = on_notify
+        self._env_status = detect_virtual_environment()
 
         env_frame = ttk.Labelframe(self, text="Runtime & Isolation Environment", padding=10)
         env_frame.pack(fill=tk.X, pady=(0, 10))
@@ -72,7 +73,7 @@ class InspectorTab(ttk.Frame):
         return
 
     def refresh(self) -> None:
-        env = detect_virtual_environment()
+        env = self._env_status
         vm_label = "Virtualized / Sandboxed" if env.is_virtualized else "Host Machine (Non-VM)"
         indicators = ", ".join(env.indicators) if env.indicators else "None detected"
         self._env_text.set(
@@ -124,10 +125,12 @@ class InspectorTab(ttk.Frame):
         try:
             guard = SandboxGuard(target, require_marker=(target / SANDBOX_MARKER_FILE).is_file())
             restored, verified = SnapshotManager(guard).restore_snapshot(run_id)
+            level = "warning" if restored == 0 or verified < restored else "success"
+            title = "Snapshot Restore Incomplete" if level == "warning" else "Snapshot Restored"
             self._on_notify(
-                "Snapshot Restored",
+                title,
                 f"Restored {restored} file(s) from {run_id} ({verified} hash-verified).",
-                "success",
+                level,
             )
             self.refresh()
         except Exception as exc:

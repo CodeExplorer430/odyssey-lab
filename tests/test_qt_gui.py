@@ -538,3 +538,58 @@ def test_command_palette_single_execution_and_scanner_stale_reset(
         assert win.cipher_view._cipher_out.toPlainText().strip() != ""
     finally:
         win.close()
+
+
+def test_qt_v413_watch_restart_tree_parent_filter_unicode_shift_and_utc_ts(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    """Verify v4.1.3 watch stop/restart, tree parent match, Unicode shift, UTC ts & icon cache."""
+    from odyssey.qt_gui.icons import _ICON_CACHE, clear_icon_cache
+    from odyssey.qt_gui.worker import QtLabWorker
+
+    # 1. Timezone-aware non-UTC timestamp converts accurately to UTC
+    assert "12:00 UTC" in format_quarantine_timestamp("2026-12-31T20:00:00+08:00")
+
+    # 2. Icon cache clears cleanly
+    make_icon("shield", "#E5C158", 16)
+    assert len(_ICON_CACHE) > 0
+    clear_icon_cache()
+    assert len(_ICON_CACHE) == 0
+
+    # 3. VisualSummaryPanel tree filter preserves children when a parent key matches
+    panel = VisualSummaryPanel(palette=THEMES["dark"], initial_mode="tree")
+    panel.set_data({"decrypted_payload": {"algorithm": "vigenere", "key": "ODYSSEY"}})
+    panel._tree_filter.setText("payload")
+    qapp.processEvents()
+    top_item = panel._tree.topLevelItem(0)
+    assert top_item is not None
+    assert top_item.childCount() == 2
+    panel.close()
+
+    # 4. QtLabWorker stop_watch clears is_watching immediately so instant restart works
+    sandbox = tmp_path / "watch_restart"
+    SandboxGuard.initialize(sandbox)
+    worker = QtLabWorker(tmp_path / "watch_vault")
+    assert worker.start_watch(sandbox, poll_interval=0.25) is True
+    assert worker.is_watching is True
+    worker.stop_watch()
+    assert worker.is_watching is False
+    assert worker.start_watch(sandbox, poll_interval=0.25) is True
+    worker.shutdown()
+    assert worker.is_watching is False
+
+    # 5. SimulatorView rejects Unicode superscript digits ('²') cleanly without ValueError
+    win = OdysseyQtWindow(
+        initial_target=sandbox,
+        quarantine_dir=tmp_path / "sim_vault",
+        reduce_motion=True,
+        config_path=tmp_path / "sim_prefs.json",
+    )
+    try:
+        caesar_idx = win.simulator_view._cipher_cb.findData("caesar")
+        assert caesar_idx >= 0
+        win.simulator_view._cipher_cb.setCurrentIndex(caesar_idx)
+        win.simulator_view._shift_edit.setText("²")
+        assert win.simulator_view._validate_inline() is False
+    finally:
+        win.close()

@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import contextlib
-import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from odyssey.assets import get_ico_path, get_icon_png_path
 from odyssey.config import UserPreferences, load_preferences, save_preferences
 from odyssey.constants import APP_NAME, APP_VERSION
 from odyssey.gui.animations import MotionManager
@@ -17,6 +15,7 @@ from odyssey.gui.chrome import (
     StatusBar,
     bind_tk_shortcuts,
     build_recent_options,
+    install_tk_window_icon,
 )
 from odyssey.gui.controller import GuiController
 from odyssey.gui.controls import PopupRegistry
@@ -76,10 +75,8 @@ class OdysseyWorkbenchGUI:
         self._target_var = tk.StringVar(value=self._prefs.preferred_sandbox_dir)
 
         self._views: dict[str, ttk.Frame] = {}
-        self._header_icon: tk.PhotoImage | None = None
-        self._window_icon: tk.PhotoImage | None = None
+        self._window_icon, self._header_icon = install_tk_window_icon(self._root)
 
-        self._install_window_icon()
         apply_ttk_theme(self._root, self._style, self._palette, self._font_scale)
         self._build_layout()
         self._bind_shortcuts()
@@ -95,19 +92,6 @@ class OdysseyWorkbenchGUI:
     @property
     def root(self) -> tk.Tk:
         return self._root
-
-    def _install_window_icon(self) -> None:
-        png_64 = get_icon_png_path(size=64)
-        if png_64.is_file():
-            with contextlib.suppress(tk.TclError):
-                self._window_icon = tk.PhotoImage(file=str(png_64))
-                self._root.iconphoto(True, self._window_icon)
-                self._header_icon = self._window_icon.subsample(2, 2)
-        if sys.platform.startswith("win"):
-            ico = get_ico_path()
-            if ico.is_file():
-                with contextlib.suppress(tk.TclError):
-                    self._root.tk.call("wm", "iconbitmap", str(self._root), "-default", str(ico))
 
     def _build_layout(self) -> None:
         self._status_bar = StatusBar(self._root, palette=self._palette)

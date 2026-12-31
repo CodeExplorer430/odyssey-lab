@@ -45,22 +45,14 @@ def apply_ttk_theme(
     small_sz = scaled_size(9, font_scale)
 
     root.configure(bg=palette.bg)
-    root.option_add("*TCombobox*Listbox*Background", palette.surface)
-    root.option_add("*TCombobox*Listbox*Foreground", palette.text)
-    root.option_add("*TCombobox*Listbox*selectBackground", palette.selection_bg)
-    root.option_add("*TCombobox*Listbox*selectForeground", palette.selection_fg)
 
     style.configure(".", background=palette.bg, foreground=palette.text, font=(sans, base_sz))
     style.configure("TFrame", background=palette.bg)
     style.configure("Surface.TFrame", background=palette.surface)
-    style.configure("Card.TFrame", background=palette.card, relief="flat")
 
     style.configure("TLabel", background=palette.bg, foreground=palette.text, font=(sans, base_sz))
     style.configure(
         "Surface.TLabel", background=palette.surface, foreground=palette.text, font=(sans, base_sz)
-    )
-    style.configure(
-        "Card.TLabel", background=palette.card, foreground=palette.text, font=(sans, base_sz)
     )
     style.configure(
         "Muted.TLabel", background=palette.surface, foreground=palette.muted, font=(sans, small_sz)
@@ -181,7 +173,14 @@ def apply_ttk_theme(
         foreground=palette.text,
         bordercolor=palette.border,
         insertcolor=palette.accent,
+        selectbackground=palette.selection_bg,
+        selectforeground=palette.selection_fg,
         padding=5,
+    )
+    style.map(
+        "TEntry",
+        fieldbackground=[("disabled", palette.surface), ("readonly", palette.surface)],
+        foreground=[("disabled", palette.muted)],
     )
     style.configure(
         "TCheckbutton",
@@ -193,18 +192,6 @@ def apply_ttk_theme(
     style.map(
         "TCheckbutton",
         background=[("active", palette.bg), ("selected", palette.bg)],
-        foreground=[("active", palette.text)],
-    )
-    style.configure(
-        "Surface.TCheckbutton",
-        background=palette.surface,
-        foreground=palette.text,
-        indicatorbackground=palette.input_bg,
-        indicatorforeground=palette.accent,
-    )
-    style.map(
-        "Surface.TCheckbutton",
-        background=[("active", palette.surface), ("selected", palette.surface)],
         foreground=[("active", palette.text)],
     )
     style.configure("TLabelframe", background=palette.bg, bordercolor=palette.border)

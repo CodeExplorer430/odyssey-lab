@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from odyssey.antivirus.watcher import WatchEvent
+from odyssey.constants import MAX_CONTENT_SCAN_BYTES
 from odyssey.documents.processor import DocumentProcessor
 from odyssey.gui.palettes import ThemePalette
 from odyssey.models import ScanReport, ThreatFinding
@@ -258,6 +259,18 @@ class ScannerView(QWidget):
         if self._selected_finding is None:
             return
         path = Path(self._selected_finding.file_path)
+        try:
+            if path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
+                self._on_notify(
+                    "File Too Large",
+                    f"{path.name} exceeds the {MAX_CONTENT_SCAN_BYTES // (1024 * 1024)} MiB "
+                    "Cipher Lab inspection cap.",
+                    "warning",
+                )
+                return
+        except OSError as exc:
+            self._on_notify("Cannot Analyze", str(exc), "warning")
+            return
         text, err = DocumentProcessor().extract_text(path)
         if err or not text:
             self._on_notify("Cannot Analyze", err or "No readable ciphertext found.", "warning")

@@ -121,7 +121,7 @@ class AntivirusRemediator:
         report.target_dir = str(resolved_dir)
 
         # Step 1: Unlock any lingering ODYSSEY_LOCKED_* files
-        self._unlock_files(resolved_dir, report)
+        self._unlock_files(guard, report)
 
         # Step 2: Restore byte-identical snapshot first if available (for reversible-replace)
         if restore_snapshot and (resolved_dir / SNAPSHOT_DIR_NAME).is_dir():
@@ -130,7 +130,7 @@ class AntivirusRemediator:
         # Step 3: Decrypt/recover encrypted files (manifest-guided + orphan fallback)
         manifest_entries = self._load_encryption_manifest(resolved_dir)
         self._process_encrypted_files(
-            resolved_dir,
+            guard,
             manifest_entries,
             report,
             quarantine_threats=quarantine_threats,
@@ -167,8 +167,8 @@ class AntivirusRemediator:
             and (current / d).resolve() != q_dir
         ]
 
-    def _unlock_files(self, directory: Path, report: RecoveryReport) -> None:
-        for dirpath, dirnames, filenames in os.walk(directory):
+    def _unlock_files(self, guard: SandboxGuard, report: RecoveryReport) -> None:
+        for dirpath, dirnames, filenames in os.walk(guard.root):
             current = Path(dirpath)
             dirnames[:] = self._prune_dirs(current, dirnames)
             for name in filenames:
@@ -179,13 +179,17 @@ class AntivirusRemediator:
                     continue
                 unlocked_name = name[len(LOCKED_PREFIX) :]
                 unlocked_path = current / unlocked_name
+                if unlocked_path.is_symlink():
+                    report.errors.append(f"Refusing to unlock over symlink: {unlocked_name}")
+                    continue
                 try:
-                    if not unlocked_path.exists():
-                        os.replace(locked_path, unlocked_path)
+                    confined_dest = guard.assert_confined(unlocked_path)
+                    if not confined_dest.exists():
+                        os.replace(locked_path, confined_dest)
                         report.locked_files_restored += 1
                     else:
                         locked_path.unlink()
-                except OSError as exc:
+                except (OSError, SandboxSecurityError) as exc:
                     report.errors.append(f"Failed unlocking {name}: {exc}")
 
     def _restore_snapshot(self, directory: Path, report: RecoveryReport) -> None:
@@ -255,12 +259,13 @@ class AntivirusRemediator:
 
     def _process_encrypted_files(
         self,
-        directory: Path,
+        guard: SandboxGuard,
         manifest: dict[str, dict[str, Any]],
         report: RecoveryReport,
         *,
         quarantine_threats: bool,
     ) -> None:
+        directory = guard.root
         for dirpath, dirnames, filenames in os.walk(directory):
             current = Path(dirpath)
             dirnames[:] = self._prune_dirs(current, dirnames)
@@ -279,9 +284,9 @@ class AntivirusRemediator:
                 recovered_ok = True
                 if not original_exists:
                     if entry.suffix.lower() == ".docx":
-                        recovered_ok = self._recover_docx(entry, info, report)
+                        recovered_ok = self._recover_docx(guard, entry, info, report)
                     else:
-                        recovered_ok = self._recover_text(entry, info, report)
+                        recovered_ok = self._recover_text(guard, entry, info, report)
 
                 if original_exists or recovered_ok:
                     self._dispose_threat(
@@ -290,6 +295,7 @@ class AntivirusRemediator:
 
     def _recover_docx(
         self,
+        guard: SandboxGuard,
         encrypted_path: Path,
         info: dict[str, Any] | None,
         report: RecoveryReport,
@@ -320,7 +326,9 @@ class AntivirusRemediator:
             ]
             decrypted = strip_infection_markers(cipher.decrypt("\n".join(body_lines)))
             stem = encrypted_path.stem.replace(ENCRYPTED_SUFFIX, "")
-            out_path = encrypted_path.parent / f"{stem}{RECOVERED_SUFFIX}.docx"
+            out_path = guard.assert_confined(
+                encrypted_path.parent / f"{stem}{RECOVERED_SUFFIX}.docx"
+            )
             ok, write_err = self._documents.write_recovered_docx(
                 source_name=encrypted_path.name,
                 decrypted_text=decrypted,
@@ -338,6 +346,7 @@ class AntivirusRemediator:
 
     def _recover_text(
         self,
+        guard: SandboxGuard,
         encrypted_path: Path,
         info: dict[str, Any] | None,
         report: RecoveryReport,
@@ -387,6 +396,7 @@ class AntivirusRemediator:
                 out_path = (
                     encrypted_path.parent / f"{orig_stem}_{ext_tag}{RECOVERED_SUFFIX}{out_ext}"
                 )
+            out_path = guard.assert_confined(out_path)
             out_path.write_text(f"{decrypted}\n", encoding="utf-8")
             report.files_decrypted += 1
             return True

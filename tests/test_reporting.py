@@ -103,3 +103,30 @@ def test_report_exporters_escape_untrusted_filenames_and_embed_svg(tmp_path: Pat
     assert "&lt;script&gt;alert" in html_text
     assert "<img src=x" not in html_text
     assert "&lt;img src=x" in html_text
+
+
+def test_markdown_sanitization_dynamic_fence_and_html_print_styles(tmp_path: Path) -> None:
+    report = ScanReport(
+        scanned_roots=[f"{tmp_path}/bad`root\nline2"],
+        started_at="2026-12-31T00:00:00+00:00",
+        files_scanned=1,
+        findings=[
+            ThreatFinding(
+                finding_type="encrypted_file",
+                file_path="evil`\npath|name.txt",
+                severity=ThreatSeverity.HIGH,
+                description="line1\nline2 `code` | pipe",
+            )
+        ],
+        decrypted_payload={"note": "breakout ``` fence test"},
+    )
+    md_out = export_markdown_report(report, tmp_path / "safe.md")
+    md_text = md_out.read_text(encoding="utf-8")
+    assert "````json" in md_text
+    assert "evil\\` path\\|name.txt" in md_text
+    assert "line1 line2 \\`code\\` \\| pipe" in md_text
+
+    html_out = export_html_report(report, tmp_path / "print.html")
+    html_text = html_out.read_text(encoding="utf-8")
+    assert "@media print" in html_text
+    assert "--text: #0f172a;" in html_text

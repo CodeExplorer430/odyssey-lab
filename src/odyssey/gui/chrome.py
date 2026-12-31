@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
 from tkinter import ttk
 
+from odyssey.assets import get_ico_path, get_icon_png_path
 from odyssey.gui.controls import PopupRegistry, SafeDropdown
 from odyssey.gui.feedback import ArcSpinner
 from odyssey.gui.theme import ThemePalette
@@ -103,6 +105,24 @@ class ContextHeaderBar(ttk.Frame):
 
     def apply_palette(self, palette: ThemePalette, font_scale: float) -> None:
         self._recent_dd.apply_palette(palette, font_scale)
+
+
+def install_tk_window_icon(root: tk.Tk) -> tuple[tk.PhotoImage | None, tk.PhotoImage | None]:
+    """Attach bundled Odyssey PNG/ICO icons to a Tk root and return retained PhotoImages."""
+    window_icon: tk.PhotoImage | None = None
+    header_icon: tk.PhotoImage | None = None
+    png_64 = get_icon_png_path(size=64)
+    if png_64.is_file():
+        with contextlib.suppress(tk.TclError):
+            window_icon = tk.PhotoImage(file=str(png_64))
+            root.iconphoto(True, window_icon)
+            header_icon = window_icon.subsample(2, 2)
+    if sys.platform.startswith("win"):
+        ico = get_ico_path()
+        if ico.is_file():
+            with contextlib.suppress(tk.TclError):
+                root.tk.call("wm", "iconbitmap", str(root), "-default", str(ico))
+    return window_icon, header_icon
 
 
 def build_recent_options(preferred: str, recents: list[str]) -> list[tuple[str, str]]:

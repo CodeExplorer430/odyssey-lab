@@ -97,14 +97,19 @@ def _detect_macos() -> tuple[list[str], str]:
 
 def _detect_windows() -> tuple[list[str], str]:
     indicators: list[str] = []
+    system_drive = os.environ.get("SYSTEMDRIVE", "C:")
+    prog_files = os.environ.get("PROGRAMFILES", f"{system_drive}\\Program Files")
     username = os.environ.get("USERNAME", "").lower()
-    if username == "wdagutilityaccount" or Path("C:\\Users\\WDAGUtilityAccount").exists():
+    if (
+        username == "wdagutilityaccount"
+        or Path(f"{system_drive}\\Users\\WDAGUtilityAccount").exists()
+    ):
         indicators.append("windows-sandbox:WDAGUtilityAccount")
 
     for guest_path in (
-        Path("C:\\Program Files\\VMware\\VMware Tools"),
-        Path("C:\\Program Files\\Oracle\\VirtualBox Guest Additions"),
-        Path("C:\\Program Files\\Parallels\\Parallels Tools"),
+        Path(prog_files) / "VMware" / "VMware Tools",
+        Path(prog_files) / "Oracle" / "VirtualBox Guest Additions",
+        Path(prog_files) / "Parallels" / "Parallels Tools",
     ):
         if guest_path.exists():
             indicators.append(f"guest-tools:{guest_path}")

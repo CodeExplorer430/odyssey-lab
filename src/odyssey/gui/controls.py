@@ -121,6 +121,9 @@ class SegmentedControl(tk.Frame):
                 fg=pal.accent_fg if active else pal.muted,
                 activebackground=pal.accent if active else pal.card,
                 activeforeground=pal.accent_fg if active else pal.text,
+                highlightbackground=pal.surface,
+                highlightcolor=pal.accent,
+                highlightthickness=1,
                 font=(sans, sz, "bold" if active else "normal"),
             )
 
@@ -225,7 +228,9 @@ class ThemedText(ttk.Frame):
         self._monospace = monospace
         self._read_only = read_only
 
-        wrap_mode: Literal["none", "char", "word"] = "word" if wrap == tk.WORD else "char"
+        wrap_mode: Literal["none", "char", "word"] = (
+            "none" if wrap == tk.NONE else ("word" if wrap == tk.WORD else "char")
+        )
         self.text = tk.Text(
             self,
             height=height,

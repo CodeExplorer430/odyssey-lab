@@ -51,18 +51,18 @@ def _soft_wrap(value: str) -> str:
 
 
 class JsonSyntaxHighlighter(QSyntaxHighlighter):
-    """Lightweight JSON syntax highlighter themed to the active ThemePalette."""
+    """Single-pass JSON syntax highlighter themed to the active ThemePalette."""
 
-    _RULES: tuple[tuple[str, str], ...] = (
-        (r'"[^"\\]*(?:\\.[^"\\]*)*"\s*(?=:)', "key"),
-        (r':\s*"[^"\\]*(?:\\.[^"\\]*)*"', "string"),
-        (r"\b-?\d+(?:\.\d+)?\b", "number"),
-        (r"\b(?:true|false|null)\b", "bool"),
+    _TOKEN_RE = re.compile(
+        r'(?P<key>"[^"\\]*(?:\\.[^"\\]*)*"\s*(?=:))'
+        r'|(?P<string>"[^"\\]*(?:\\.[^"\\]*)*")'
+        r"|(?P<number>(?<![\w])-?\d+(?:\.\d+)?\b)"
+        r"|(?P<bool>\b(?:true|false|null)\b)"
     )
 
     def __init__(self, doc: QTextDocument, palette: ThemePalette) -> None:
         super().__init__(doc)
-        self._compiled: list[tuple[re.Pattern[str], QTextCharFormat]] = []
+        self._formats: dict[str, QTextCharFormat] = {}
         self.apply_palette(palette)
 
     def apply_palette(self, palette: ThemePalette) -> None:
@@ -72,19 +72,20 @@ class JsonSyntaxHighlighter(QSyntaxHighlighter):
             "number": palette.ok,
             "bool": palette.medium,
         }
-        self._compiled.clear()
-        for pat, role in self._RULES:
+        self._formats.clear()
+        for role, color in colors.items():
             fmt = QTextCharFormat()
-            fmt.setForeground(QColor(colors[role]))
+            fmt.setForeground(QColor(color))
             if role == "key":
                 fmt.setFontWeight(700)
-            self._compiled.append((re.compile(pat), fmt))
+            self._formats[role] = fmt
         self.rehighlight()
 
     def highlightBlock(self, text: str) -> None:
-        for regex, fmt in self._compiled:
-            for m in regex.finditer(text):
-                self.setFormat(m.start(), m.end() - m.start(), fmt)
+        for match in self._TOKEN_RE.finditer(text):
+            role = match.lastgroup
+            if role is not None and role in self._formats:
+                self.setFormat(match.start(), match.end() - match.start(), self._formats[role])
 
 
 class VisualSummaryPanel(QWidget):
@@ -369,10 +370,11 @@ class VisualSummaryPanel(QWidget):
         if isinstance(obj, Mapping):
             for key, val in obj.items():
                 pretty = str(key).replace("_", " ").title()
+                key_matches = bool(needle) and needle in pretty.lower()
                 if isinstance(val, (Mapping, list)):
                     node = QTreeWidgetItem([pretty, "", type(val).__name__])
-                    has_child = self._populate_tree(node, val, needle)
-                    if has_child or not needle or needle in pretty.lower():
+                    has_child = self._populate_tree(node, val, "" if key_matches else needle)
+                    if has_child or not needle or key_matches:
                         parent.addChild(node)
                         matched = True
                 else:

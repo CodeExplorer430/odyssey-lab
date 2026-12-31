@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/CodeExplorer430/odyssey-lab/actions/workflows/ci.yml"><img src="https://github.com/CodeExplorer430/odyssey-lab/actions/workflows/ci.yml/badge.svg" alt="Verify Odyssey Security Lab CI" /></a>
-  <a href="https://github.com/CodeExplorer430/odyssey-lab/releases/tag/v4.1.2"><img src="https://img.shields.io/badge/release-v4.1.2-d4af37?style=flat" alt="Release v4.1.2" /></a>
+  <a href="https://github.com/CodeExplorer430/odyssey-lab/releases/tag/v4.1.3"><img src="https://img.shields.io/badge/release-v4.1.3-d4af37?style=flat" alt="Release v4.1.3" /></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat" alt="Python 3.10+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14b8a6?style=flat" alt="MIT License" /></a>
 </p>
@@ -111,7 +111,7 @@ Named by **Rhence Bryan G. Tavera** after Homer's ancient Greek epic, *The Odyss
 
 ## Key Capabilities
 
-- **Modern Native Qt 6 Desktop Dashboard (`odyssey-lab` v4.1.2)**:
+- **Modern Native Qt 6 Desktop Dashboard (`odyssey-lab` v4.1.3)**:
   1. **Scanner & Monitor**: Animated KPI cards, searchable & live-count filter-chip **Finding Cards** (`All`, `High`, `Encrypted`, `Infected`, `Artifacts`) with severity pills & inline SHA-256 copy, one-click **Analyze in Cipher Lab** handoff, **Visual Summary Cards / Structured Tree / Syntax-Highlighted Raw JSON** inspector, color-coded Activity & Watch Log, real-time Watch toggle, and HTML/Markdown/CSV/JSON report export.
   2. **Quarantine Vault**: Rich **Quarantine Cards** with human-readable timestamps, inline Copy SHA, and SHA-256 tamper-checked Restore and Purge (`shutil.move` cross-device safe) with instant sidebar badge sync.
   3. **Simulator Studio**: Custom vector-chevron dropdowns, checkmark `ModernCheckBox` controls, unified `SegmentedBar` safety mode switch, optional safe educational popup preview, `--recursive` support, and structured Visual Summary run cards.

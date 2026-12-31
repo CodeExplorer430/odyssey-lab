@@ -153,6 +153,7 @@ class FrequencyChartCanvas(tk.Canvas):
         self._font_scale = 1.0
         self._values: list[float] = [0.0] * 26
         self._english: list[float] = [ENGLISH_LETTER_FREQUENCIES[ch] for ch in _ALPHABET]
+        self._frame_cb = self._apply_frame
         self.apply_palette(palette, font_scale=1.0)
         self.bind("<Configure>", lambda _e: self._draw(self._values))
 
@@ -162,15 +163,13 @@ class FrequencyChartCanvas(tk.Canvas):
         self.configure(bg=palette.surface, highlightbackground=palette.border)
         self._draw(self._values)
 
+    def _apply_frame(self, frame: list[float]) -> None:
+        self._values = frame
+        self._draw(frame)
+
     def update_frequencies(self, freq_map: dict[str, float]) -> None:
         target = [freq_map.get(ch, 0.0) for ch in _ALPHABET]
-        start = list(self._values)
-
-        def _on_frame(frame: list[float]) -> None:
-            self._values = frame
-            self._draw(frame)
-
-        self._motion.animate_series(start, target, _on_frame, duration_ms=220)
+        self._motion.animate_series(list(self._values), target, self._frame_cb, duration_ms=220)
 
     def _draw(self, values: list[float]) -> None:
         self.delete("all")

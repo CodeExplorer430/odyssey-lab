@@ -129,9 +129,7 @@ class QuarantineManager:
         self._logger.log(f"Restored quarantine item {quarantine_id} -> {target}", "SUCCESS")
         return target
 
-    def purge_item(self, quarantine_id: str) -> bool:
-        """Permanently delete a single quarantined file and its metadata."""
-        record = self._find_record(quarantine_id)
+    def _purge_record(self, record: QuarantineRecord) -> bool:
         q_path = Path(record.quarantined_path).resolve()
         if not q_path.is_relative_to(self._dir):
             raise ValueError(f"Quarantined path escapes vault directory: {q_path}")
@@ -143,14 +141,18 @@ class QuarantineManager:
         if meta_path.exists():
             meta_path.unlink()
         if removed:
-            self._logger.log(f"Purged quarantine item {quarantine_id}", "REMOVAL")
+            self._logger.log(f"Purged quarantine item {record.quarantine_id}", "REMOVAL")
         return removed
+
+    def purge_item(self, quarantine_id: str) -> bool:
+        """Permanently delete a single quarantined file and its metadata."""
+        return self._purge_record(self._find_record(quarantine_id))
 
     def purge_all(self) -> int:
         """Permanently delete all quarantined files."""
         count = 0
         for record in self.list_records():
-            if self.purge_item(record.quarantine_id):
+            if self._purge_record(record):
                 count += 1
         return count
 

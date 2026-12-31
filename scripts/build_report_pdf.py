@@ -180,7 +180,7 @@ def build_report_html() -> str:
         <td>Non-destructive virus behaviors (duplication, popups, temp lock, logging)</td>
         <td><code>OdysseySimulator</code> creates disjoint encrypted &amp; marker copies, bounded
           popup previews, <code>finally</code>-guaranteed temporary locks, and structured logs.</td>
-        <td>72 tests passing</td>
+        <td>75 tests passing</td>
       </tr>
       <tr>
         <td>Classical cryptology (Caesar, Baconian, Substitution, Atbash)</td>
@@ -313,8 +313,8 @@ def build_report_html() -> str:
     <li><strong>Deterministic Verification Gate (<code>scripts/verify.py</code>):</strong> Enforces
       <code>&le;500</code> physical lines per module, bundled assets, Markdown link integrity,
       <code>ruff format</code>, <code>ruff check</code>, <code>mypy --strict</code> (0 errors,
-      0 <code># type: ignore</code> across 91 files), and <code>pytest -W error</code>.</li>
-    <li><strong>Automated Test Suite (72/72 passing):</strong> Covers all 5 ciphers, Substitution
+      0 <code># type: ignore</code> across 92 files), and <code>pytest -W error</code>.</li>
+    <li><strong>Automated Test Suite (75/75 passing):</strong> Covers all 5 ciphers, Substitution
       &amp; Vigen&egrave;re cryptanalysis, <code>SandboxGuard</code> escape/symlink rejection,
       5 MiB file &amp; OpenDocument ZIP-bomb size caps, SHA-256 snapshot/quarantine tamper checks,
       legacy v2.2 regression recovery, 12 CLI E2E flows, and headless Qt 6 UI suites.</li>
