@@ -64,8 +64,10 @@ def request_educational_consent(
             print(f"[INFO] GUI consent dialog unavailable ({exc}); using CLI prompt.")
 
     print(message)
+    if sys.stdin is None:
+        return False
     try:
         reply = input("Type 'CONSENT' to proceed (anything else cancels): ").strip().upper()
-    except EOFError:
+    except (EOFError, RuntimeError, KeyboardInterrupt):
         return False
     return reply == "CONSENT"

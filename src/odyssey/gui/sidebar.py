@@ -99,3 +99,6 @@ class NavigationSidebar(ttk.Frame):
 
     def set_theme_label(self, display_name: str) -> None:
         self._theme_var.set(display_name)
+
+    def set_font_scale(self, font_scale: float) -> None:
+        self.configure(width=int(round(224 * max(1.0, font_scale))))

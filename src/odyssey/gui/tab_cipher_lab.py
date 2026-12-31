@@ -147,17 +147,19 @@ class CipherLabTab(ttk.Frame):
             extra = ""
             if "estimated_key_length" in res.suggested_params:
                 extra = f" • est. key len ~{res.suggested_params['estimated_key_length']}"
-            elif "shift" in res.suggested_params:
+            elif "shift" in res.suggested_params and res.cipher_name == "caesar":
                 extra = f" • shift {res.suggested_params['shift']}"
             self._detect_var.set(f"Detected: {pretty} ({int(res.confidence * 100)}%){extra}")
         else:
             self._detect_var.set("Heuristic: Plaintext / Unknown")
 
     def _encrypt(self) -> None:
+        active = self._cipher_dd.value
         try:
+            shift = int(self._shift_var.get().strip() or "13") if active == "caesar" else 13
             cipher = create_cipher(
-                self._cipher_dd.value,
-                shift=int(self._shift_var.get().strip() or "13"),
+                active,
+                shift=shift,
                 key=self._key_var.get().strip() or DEFAULT_SUBSTITUTION_KEYWORD,
             )
         except ValueError as exc:
@@ -169,10 +171,12 @@ class CipherLabTab(ttk.Frame):
         self._refresh_analysis(enc)
 
     def _decrypt(self) -> None:
+        active = self._cipher_dd.value
         try:
+            shift = int(self._shift_var.get().strip() or "13") if active == "caesar" else 13
             cipher = create_cipher(
-                self._cipher_dd.value,
-                shift=int(self._shift_var.get().strip() or "13"),
+                active,
+                shift=shift,
                 key=self._key_var.get().strip() or DEFAULT_SUBSTITUTION_KEYWORD,
             )
         except ValueError as exc:

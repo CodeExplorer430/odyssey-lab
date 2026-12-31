@@ -42,6 +42,9 @@ class InspectorView(QWidget):
         self._palette = palette
         self._get_target = get_target
         self._on_notify = on_notify
+        self._env_status = detect_virtual_environment()
+        self._ref_btn: QPushButton | None = None
+        self._restore_btns: list[QPushButton] = []
 
         host = QWidget()
         self._body = QVBoxLayout(host)
@@ -78,15 +81,15 @@ class InspectorView(QWidget):
 
     def apply_palette(self, palette: ThemePalette) -> None:
         self._palette = palette
-        self.refresh()
-
-    def _clear_layout(self, layout: QVBoxLayout | QGridLayout) -> None:
-        clear_layout(layout)
+        if self._ref_btn is not None:
+            self._ref_btn.setIcon(make_icon("restore", palette.text, 14))
+        for btn in self._restore_btns:
+            btn.setIcon(make_icon("restore", palette.accent_fg, 14))
 
     def refresh(self) -> None:
         # 1. Runtime & Isolation card
-        self._clear_layout(self._env_grid)
-        env = detect_virtual_environment()
+        clear_layout(self._env_grid)
+        env = self._env_status
         hdr = QLabel("Runtime & Isolation Environment")
         hdr.setObjectName("SectionHeading")
         self._env_grid.addWidget(hdr, 0, 0, 1, 2)
@@ -111,7 +114,7 @@ class InspectorView(QWidget):
         self._env_grid.setColumnStretch(1, 1)
 
         # 2. Supported Format Chips
-        self._clear_layout(self._cap_box)
+        clear_layout(self._cap_box)
         ch = QLabel("Supported File Formats")
         ch.setObjectName("SectionHeading")
         self._cap_box.addWidget(ch)
@@ -119,7 +122,7 @@ class InspectorView(QWidget):
         chip_grid = QGridLayout()
         chip_grid.setSpacing(8)
         items = [
-            (f"Text & Source Code ({len(TEXT_EXTENSIONS)} types)", True),
+            (f"Text & Source Code ({len(TEXT_EXTENSIONS) - 1} types)", True),
             ("Rich Text (.rtf)", True),
             ("OpenDocument (.odt/.ods/.odp)", True),
             ("Word (.docx)", caps.docx),
@@ -135,7 +138,9 @@ class InspectorView(QWidget):
         self._cap_box.addLayout(chip_grid)
 
         # 3. Pre-Run Snapshots
-        self._clear_layout(self._snap_box)
+        self._ref_btn = None
+        self._restore_btns.clear()
+        clear_layout(self._snap_box)
         sh_row = QHBoxLayout()
         sh = QLabel("Pre-Run Sandbox Snapshots")
         sh.setObjectName("SectionHeading")
@@ -145,6 +150,7 @@ class InspectorView(QWidget):
         ref_btn.setObjectName("CompactBtn")
         ref_btn.setIcon(make_icon("restore", self._palette.text, 14))
         ref_btn.clicked.connect(self.refresh)
+        self._ref_btn = ref_btn
         sh_row.addWidget(ref_btn)
         self._snap_box.addLayout(sh_row)
 
@@ -173,6 +179,7 @@ class InspectorView(QWidget):
             btn.setObjectName("Primary")
             btn.setIcon(make_icon("restore", self._palette.accent_fg, 14))
             btn.clicked.connect(lambda _c=False, r=run_id: self._restore(r))
+            self._restore_btns.append(btn)
             rb.addWidget(btn)
             self._snap_box.addWidget(row_card)
 

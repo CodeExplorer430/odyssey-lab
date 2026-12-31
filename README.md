@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/CodeExplorer430/odyssey-lab/actions/workflows/ci.yml"><img src="https://github.com/CodeExplorer430/odyssey-lab/actions/workflows/ci.yml/badge.svg" alt="Verify Odyssey Security Lab CI" /></a>
-  <a href="https://github.com/CodeExplorer430/odyssey-lab/releases/tag/v4.1.1"><img src="https://img.shields.io/badge/release-v4.1.1-d4af37?style=flat" alt="Release v4.1.1" /></a>
+  <a href="https://github.com/CodeExplorer430/odyssey-lab/releases/tag/v4.1.2"><img src="https://img.shields.io/badge/release-v4.1.2-d4af37?style=flat" alt="Release v4.1.2" /></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat" alt="Python 3.10+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-14b8a6?style=flat" alt="MIT License" /></a>
 </p>
@@ -92,7 +92,9 @@ Total findings  : 13
 
 Odyssey Security Lab — Recovery Complete (0.01s)
   Snapshot restored : 0
+  Files decrypted   : 0
   Files disinfected : 4
+  Locked restored   : 0
   Artifacts removed : 5
   Quarantined       : 8
 
@@ -109,12 +111,12 @@ Named by **Rhence Bryan G. Tavera** after Homer's ancient Greek epic, *The Odyss
 
 ## Key Capabilities
 
-- **Modern Native Qt 6 Desktop Dashboard (`odyssey-lab` v4.1.1)**:
+- **Modern Native Qt 6 Desktop Dashboard (`odyssey-lab` v4.1.2)**:
   1. **Scanner & Monitor**: Animated KPI cards, searchable & live-count filter-chip **Finding Cards** (`All`, `High`, `Encrypted`, `Infected`, `Artifacts`) with severity pills & inline SHA-256 copy, one-click **Analyze in Cipher Lab** handoff, **Visual Summary Cards / Structured Tree / Syntax-Highlighted Raw JSON** inspector, color-coded Activity & Watch Log, real-time Watch toggle, and HTML/Markdown/CSV/JSON report export.
   2. **Quarantine Vault**: Rich **Quarantine Cards** with human-readable timestamps, inline Copy SHA, and SHA-256 tamper-checked Restore and Purge (`shutil.move` cross-device safe) with instant sidebar badge sync.
   3. **Simulator Studio**: Custom vector-chevron dropdowns, checkmark `ModernCheckBox` controls, unified `SegmentedBar` safety mode switch, optional safe educational popup preview, `--recursive` support, and structured Visual Summary run cards.
   4. **Cipher Lab**: Interactive encrypt/decrypt across all 5 classical ciphers, live **Index of Coincidence (IoC)**, automatic heuristic detection (Caesar/ROT13, Atbash, Baconian, **Monoalphabetic Substitution**, and **Vigenère with Friedman key-length estimation**), and anti-aliased hoverable `QPainter` A–Z frequency chart.
-  5. **Inspector & Snapshots**: Live OS/Python/VM status, expanded document format readiness (32+ text/code/RTF formats, built-in stdlib `.odt`/`.ods`/`.odp` with bounded ZIP-bomb stream cap, optional `.docx`/`.pdf`/`.xlsx`/`.pptx`), and `.odyssey_snapshot/` restore cards.
+  5. **Inspector & Snapshots**: Live OS/Python/VM status, expanded document format readiness (32 text/code/RTF formats, built-in stdlib `.odt`/`.ods`/`.odp` with bounded ZIP-bomb stream cap, optional `.docx`/`.pdf`/`.xlsx`/`.pptx`), and `.odyssey_snapshot/` restore cards.
   6. **Settings**: Persistent OS-native preferences (`settings.json`), preferred & recent sandbox directories, **6 WCAG AA+ visual theme swatch cards**, animated `ToggleSwitch` controls, font scaling (`90%–140%`), Reduce Motion, and toast notification toggle.
   7. **About Odyssey**: Project lore, NTC attribution, safety guarantees, and full keyboard shortcuts.
 - **Native Qt 6 Polish & Fast Keyboard Ergonomics**: Collapsible scale-responsive sidebar (`Ctrl+B`, persisted), **`Ctrl+K` Command Palette**, TopBar **Sandbox Guard Pill** (`Protected` / `Unmarked` / `Missing`), anti-aliased vector stroke icons, native dropdowns, thin themed scrollbars, auto-hiding status progress bar, `QtArcSpinner`, and automatic fallback to the Tkinter Sidebar Dashboard (`--backend tk`) or interactive CLI when headless.

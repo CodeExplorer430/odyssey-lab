@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Callable
+from pathlib import Path
 from tkinter import filedialog, ttk
 
 from odyssey.config import UserPreferences, default_config_path
@@ -33,6 +34,7 @@ class SettingsView(ttk.Frame):
         on_preview_scale: Callable[[float], None],
         on_save: Callable[[UserPreferences], None],
         on_reset: Callable[[], None],
+        config_path: Path | None = None,
     ) -> None:
         super().__init__(parent, padding=14)
         self._palette = palette
@@ -168,7 +170,7 @@ class SettingsView(ttk.Frame):
         ttk.Button(footer, text="Reset to Defaults", command=self._on_reset).pack(side=tk.LEFT)
         ttk.Label(
             footer,
-            text=f"Config file: {default_config_path()}",
+            text=f"Config file: {config_path or default_config_path()}",
             style="BgMuted.TLabel",
         ).pack(side=tk.RIGHT)
 
@@ -188,8 +190,11 @@ class SettingsView(ttk.Frame):
             padx=10,
             pady=8,
             cursor="hand2",
+            takefocus=1,
         )
         click_handler = self._make_theme_click(pal.key)
+        card.bind("<Return>", click_handler)
+        card.bind("<space>", click_handler)
         dots = tk.Frame(card, bg=pal.surface)
         dots.pack(fill=tk.X)
         for col in (pal.bg, pal.accent, pal.secondary):
@@ -227,6 +232,10 @@ class SettingsView(ttk.Frame):
         chosen = filedialog.askdirectory(initialdir=self._quarantine_var.get() or ".")
         if chosen:
             self._quarantine_var.set(chosen)
+
+    def sync_sandbox_dir(self, path: str) -> None:
+        """Keep Preferred Sandbox entry synchronized with header picker changes."""
+        self._sandbox_var.set(path)
 
     def load_from_prefs(self, prefs: UserPreferences) -> None:
         self._selected_theme = prefs.theme if prefs.theme in THEMES else "dark"

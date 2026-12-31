@@ -50,6 +50,7 @@ _CODE_EXTENSIONS: frozenset[str] = frozenset(
         ".ps1",
         ".c",
         ".cpp",
+        ".cs",
         ".h",
         ".java",
         ".go",
@@ -123,8 +124,8 @@ class AntivirusScanner:
                 d
                 for d in sorted(dirnames)
                 if d != SNAPSHOT_DIR_NAME
-                and (current / d).resolve() != self._quarantine_dir
                 and not (current / d).is_symlink()
+                and (current / d).resolve() != self._quarantine_dir
             ]
 
             for filename in sorted(filenames):
@@ -329,7 +330,9 @@ class AntivirusScanner:
         try:
             if marker_path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
                 return None
-            data: dict[str, Any] = json.loads(marker_path.read_text(encoding="utf-8"))
+            data = json.loads(marker_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return None
             self._logger.log(f"Analyzed infection marker in {directory.name}", "DETECTION")
             return data
         except (OSError, ValueError) as exc:
@@ -353,7 +356,9 @@ class AntivirusScanner:
 
             body_lines = [line for line in raw.splitlines() if not line.strip().startswith("<!--")]
             decrypted = cipher.decrypt("\n".join(body_lines).strip())
-            parsed: dict[str, Any] = json.loads(decrypted)
+            parsed = json.loads(decrypted)
+            if not isinstance(parsed, dict):
+                return None
             self._logger.log(
                 f"Decrypted payload using {cipher.name.upper()} in {directory.name}",
                 "CRYPTO",

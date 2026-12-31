@@ -42,7 +42,7 @@ class QuarantineManager:
     def quarantine_file(self, file_path: Path, reason: str) -> QuarantineRecord:
         """Move a detected file into quarantine safely across filesystems."""
         self.initialize()
-        if file_path.is_symlink():
+        if file_path.is_symlink() or file_path.parent.is_symlink():
             raise ValueError(f"Refusing to quarantine symlink: {file_path}")
         source = file_path.resolve()
         if not source.is_file():
@@ -108,7 +108,12 @@ class QuarantineManager:
                     f"expected {record.sha256}, got {actual_hash}"
                 )
 
-        target = destination.resolve() if destination is not None else Path(record.original_path)
+        target = destination if destination is not None else Path(record.original_path)
+        if target.is_symlink():
+            raise ValueError(f"Refusing to restore over symlink: {target}")
+        target = target.resolve()
+        if target.is_dir():
+            raise ValueError(f"Refusing to restore over directory: {target}")
         if target.exists() and not overwrite:
             raise FileExistsError(
                 f"Restore destination already exists: {target}. "

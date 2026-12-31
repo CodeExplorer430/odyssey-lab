@@ -184,7 +184,7 @@ class FrequencyChartCanvas(tk.Canvas):
         lbl_sz = scaled_size(8, self._font_scale)
 
         self.create_rectangle(pad_left, 7, pad_left + 10, 15, fill=self._palette.accent, outline="")
-        self.create_text(
+        lbl1_id = self.create_text(
             pad_left + 14,
             11,
             anchor=tk.W,
@@ -192,11 +192,11 @@ class FrequencyChartCanvas(tk.Canvas):
             fill=self._palette.muted,
             font=(sans, lbl_sz),
         )
-        self.create_oval(
-            pad_left + 115, 7, pad_left + 123, 15, fill=self._palette.secondary, outline=""
-        )
+        lbl1_bbox = self.bbox(lbl1_id)
+        dot_x = (lbl1_bbox[2] + 16) if lbl1_bbox else (pad_left + 115)
+        self.create_oval(dot_x, 7, dot_x + 8, 15, fill=self._palette.secondary, outline="")
         self.create_text(
-            pad_left + 128,
+            dot_x + 13,
             11,
             anchor=tk.W,
             text="English Baseline",

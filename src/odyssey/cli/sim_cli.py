@@ -14,7 +14,11 @@ from odyssey.logging_utils import safe_console_text
 from odyssey.models import SimulationConfig, SimulationMode
 from odyssey.safety.consent import request_educational_consent
 from odyssey.safety.environment import detect_virtual_environment
-from odyssey.safety.sandbox import SandboxGuard, SandboxSecurityError
+from odyssey.safety.sandbox import (
+    SandboxGuard,
+    SandboxSecurityError,
+    _is_forbidden_sandbox_root,
+)
 from odyssey.simulator.engine import OdysseySimulator
 
 
@@ -131,18 +135,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode = SimulationMode(args.mode)
     target_dir: Path = args.target
 
+    # Pre-validate sandbox target without mutating disk before consent & VM gates
+    guard: SandboxGuard | None = None
     try:
-        if args.init_sandbox:
-            guard = SandboxGuard.initialize(target_dir)
-        else:
-            guard = SandboxGuard(target_dir, require_marker=True)
+        if target_dir.is_symlink():
+            raise SandboxSecurityError(f"Sandbox root must not be a symlink: {target_dir}")
+        resolved_target = target_dir.resolve()
+        if _is_forbidden_sandbox_root(resolved_target):
+            raise SandboxSecurityError(f"Refusing dangerous sandbox root: {resolved_target}")
+        if not args.init_sandbox:
+            existing_guard = SandboxGuard(target_dir, require_marker=True)
+            guard = existing_guard
+            resolved_target = existing_guard.root
     except SandboxSecurityError as exc:
         print(safe_console_text(f"[SAFETY BLOCK] {exc}"), file=sys.stderr)
         return 2
 
     if not args.yes_sandbox_consent:
         consented = request_educational_consent(
-            target_dir=guard.root,
+            target_dir=resolved_target,
             mode=mode,
             cipher_name=args.cipher,
             prefer_gui=not args.no_gui,
@@ -162,15 +173,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(
             f"[WARN] Virtual machine/container not detected on {env_status.os_name}. "
-            f"Sandbox confinement remains active at: {guard.root}"
+            f"Sandbox confinement remains active at: {resolved_target}"
         )
-        try:
-            confirm = input("Type 'OVERRIDE' to proceed in this isolated sandbox: ").strip()
-        except EOFError:
+        if sys.stdin is None:
             confirm = ""
+        else:
+            try:
+                confirm = input("Type 'OVERRIDE' to proceed in this isolated sandbox: ").strip()
+            except (EOFError, RuntimeError, KeyboardInterrupt):
+                confirm = ""
         if confirm != "OVERRIDE":
             print("Safety confirmation cancelled. Exiting.")
             return 1
+
+    if guard is None:
+        try:
+            guard = SandboxGuard.initialize(target_dir)
+        except SandboxSecurityError as exc:
+            print(safe_console_text(f"[SAFETY BLOCK] {exc}"), file=sys.stderr)
+            return 2
 
     config = SimulationConfig(
         target_dir=guard.root,

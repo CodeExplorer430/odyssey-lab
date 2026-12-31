@@ -150,10 +150,7 @@ class ScannerView(QWidget):
             ),
             on_copy=lambda msg: self._on_notify("Copied", msg, "info"),
         )
-        self._log_view = ModernLogView(
-            palette=palette,
-            on_export=lambda msg: self._on_notify("Log Exported", msg, "success"),
-        )
+        self._log_view = ModernLogView(palette=palette, on_notify=self._on_notify)
         self._drawer_stack.addWidget(self._summary_panel)
         self._drawer_stack.addWidget(self._log_view)
         d_box.addWidget(self._drawer_stack, 1)
@@ -230,6 +227,8 @@ class ScannerView(QWidget):
 
     def display_report(self, report: ScanReport) -> None:
         self._last_report = report
+        self._selected_finding = None
+        self._analyze_btn.hide()
         rm = self.reduce_motion
         self._c_scanned.set_value(report.files_scanned, reduce_motion=rm)
         self._c_threats.set_value(report.threats_detected, reduce_motion=rm)
@@ -275,6 +274,8 @@ class ScannerView(QWidget):
                 "Educational Note:",
                 "This document was encrypted",
                 "This document has been encrypted",
+                "ROT13 is a simple Caesar cipher",
+                "This is part of a cybersecurity",
             )
             lines = [
                 ln

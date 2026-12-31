@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any, cast
 
 from PySide6.QtCore import (
@@ -138,22 +139,29 @@ class AnimatedMetricCard(QFrame):
         color = color_map.get(self._role, palette.text)
         self._num.setStyleSheet(f"color: {color};")
 
+    def _clear_anim(self, anim: QVariantAnimation) -> None:
+        if self._anim is anim:
+            self._anim = None
+
     def set_value(self, target: int, *, reduce_motion: bool = False) -> None:
+        if self._anim is not None:
+            with contextlib.suppress(RuntimeError):
+                self._anim.stop()
+            self._anim = None
         if reduce_motion or target == self._value:
             self._value = target
             self._num.setText(str(target))
             return
-        if self._anim is not None:
-            self._anim.stop()
         anim = QVariantAnimation(self)
         anim.setDuration(260)
         anim.setStartValue(self._value)
         anim.setEndValue(target)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.valueChanged.connect(lambda v: self._num.setText(str(int(v))))
-        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+        anim.finished.connect(lambda a=anim: self._clear_anim(a))
         self._anim = anim
         self._value = target
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
 
 class FadeStackedWidget(QStackedWidget):
@@ -169,7 +177,8 @@ class FadeStackedWidget(QStackedWidget):
         if self.currentWidget() is widget:
             return
         if self._anim is not None:
-            self._anim.stop()
+            with contextlib.suppress(RuntimeError):
+                self._anim.stop()
             self._anim = None
         if self._anim_widget is not None:
             self._anim_widget.setGraphicsEffect(cast(Any, None))

@@ -122,11 +122,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     # quarantine
     p_quar = sub.add_parser("quarantine", help="Inspect, restore, or purge quarantined items.")
+    p_quar.add_argument(
+        "--quarantine-dir", type=Path, default=argparse.SUPPRESS, help="Override quarantine."
+    )
     q_sub = p_quar.add_subparsers(dest="quarantine_action", required=True)
     p_qlist = q_sub.add_parser("list", help="List quarantined files.")
+    p_qlist.add_argument(
+        "--quarantine-dir", type=Path, default=argparse.SUPPRESS, help="Override quarantine."
+    )
     p_qlist.add_argument("--json", dest="output_json", action="store_true")
 
     p_qrest = q_sub.add_parser("restore", help="Restore a quarantined item by ID.")
+    p_qrest.add_argument(
+        "--quarantine-dir", type=Path, default=argparse.SUPPRESS, help="Override quarantine."
+    )
     p_qrest.add_argument("quarantine_id", type=str)
     p_qrest.add_argument("--destination", type=Path, default=None)
     p_qrest.add_argument(
@@ -136,6 +145,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p_qpurge = q_sub.add_parser("purge", help="Delete one quarantined item or --all.")
+    p_qpurge.add_argument(
+        "--quarantine-dir", type=Path, default=argparse.SUPPRESS, help="Override quarantine."
+    )
     p_qpurge.add_argument("quarantine_id", nargs="?", default=None)
     p_qpurge.add_argument("--all", dest="purge_all", action="store_true")
 
@@ -208,17 +220,25 @@ def _run_interactive(quarantine_dir: Path) -> int:
         print("  6. Exit")
         try:
             choice = input("Select (1-6): ").strip()
-        except EOFError:
+        except (EOFError, RuntimeError, KeyboardInterrupt):
             return 0
 
         if choice == "1":
             _print_scan_summary(scanner.scan([target]))
         elif choice == "2":
-            new_path = input("Enter directory path: ").strip()
+            try:
+                new_path = input("Enter directory path: ").strip()
+            except (EOFError, RuntimeError, KeyboardInterrupt):
+                return 0
             if new_path:
                 target = Path(new_path)
         elif choice == "3":
-            confirm = input(f"Recover & quarantine threats in '{target}'? [y/N]: ").strip().lower()
+            try:
+                confirm = (
+                    input(f"Recover & quarantine threats in '{target}'? [y/N]: ").strip().lower()
+                )
+            except (EOFError, RuntimeError, KeyboardInterrupt):
+                return 0
             if confirm in {"y", "yes"}:
                 rep = remediator.recover(target, quarantine_threats=True)
                 print(json.dumps(rep.to_dict(), indent=2))
@@ -359,10 +379,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "recover":
         if not args.yes:
-            try:
-                reply = input(f"Recover & clean '{args.target}'? [y/N]: ").strip().lower()
-            except EOFError:
+            if sys.stdin is None:
                 reply = ""
+            else:
+                try:
+                    reply = input(f"Recover & clean '{args.target}'? [y/N]: ").strip().lower()
+                except (EOFError, RuntimeError, KeyboardInterrupt):
+                    reply = ""
             if reply not in {"y", "yes"}:
                 print("Cancelled.")
                 return 1
@@ -428,7 +451,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 quarantine.purge_item(args.quarantine_id)
                 print(f"Purged {args.quarantine_id}.")
                 return 0
-            except KeyError as exc:
+            except (KeyError, ValueError, OSError) as exc:
                 print(f"[ERROR] {exc}", file=sys.stderr)
                 return 1
 

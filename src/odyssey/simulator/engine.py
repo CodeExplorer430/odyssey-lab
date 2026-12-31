@@ -15,10 +15,12 @@ from odyssey.constants import (
     APP_NAME,
     ARTIFACT_FILENAMES,
     EDUCATIONAL_MESSAGES,
+    ENCRYPTED_PAYLOAD_FILE,
     ENCRYPTED_SUFFIX,
     ENCRYPTION_MANIFEST_FILE,
     INFECTED_SUFFIX,
     INFECTION_MANIFEST_FILE,
+    INFECTION_MARKER_FILE,
     LOCKED_PREFIX,
     MAX_CONTENT_SCAN_BYTES,
     RECOVERED_SUFFIX,
@@ -297,9 +299,14 @@ class OdysseySimulator:
         finally:
             for locked_path, orig_path in locked_pairs:
                 if locked_path.exists():
-                    os.replace(locked_path, orig_path)
-                    report.files_locked_and_restored += 1
-                    self._logger.log(f"Unlocked: {orig_path.name}", "INFO")
+                    try:
+                        os.replace(locked_path, orig_path)
+                        report.files_locked_and_restored += 1
+                        self._logger.log(f"Unlocked: {orig_path.name}", "INFO")
+                    except OSError as exc:
+                        msg = f"Failed unlocking {locked_path.name}: {exc}"
+                        report.warnings.append(msg)
+                        self._logger.log(msg, "WARNING")
 
     def _display_educational_messages(self, report: SimulationReport) -> None:
         """Display bounded educational popup loop (or headless console messages)."""
@@ -407,13 +414,13 @@ class OdysseySimulator:
 
         # Final forensic artifacts
         write_encrypted_payload(guard=guard, cipher=self._cipher, report=report)
-        report.generated_artifacts.append("odyssey_encrypted_payload.dat")
+        report.generated_artifacts.append(ENCRYPTED_PAYLOAD_FILE)
 
         report.duration_seconds = time.monotonic() - start_mono
         report.completed_at = utc_now_iso()
 
         write_infection_marker(guard=guard, cipher=self._cipher, report=report)
-        report.generated_artifacts.append(".odyssey_infection_marker")
+        report.generated_artifacts.append(INFECTION_MARKER_FILE)
 
         self._logger.log(
             f"Simulation {run_id} complete: encrypted={report.files_encrypted}, "

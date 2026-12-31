@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -135,14 +136,12 @@ class SidebarWidget(QWidget):
             self._root.addWidget(gl)
             self._group_labels.append(gl)
 
-            div = QFrame()
-            div.setObjectName("Divider")
-            div.setFrameShape(QFrame.Shape.HLine)
             if g_idx > 0:
+                div = QFrame()
+                div.setObjectName("Divider")
+                div.setFrameShape(QFrame.Shape.HLine)
                 self._root.addWidget(div)
                 self._group_dividers.append(div)
-            else:
-                div.hide()
 
             for key, label, _icon_name in items:
                 btn = QPushButton()
@@ -261,7 +260,9 @@ class SidebarWidget(QWidget):
             return
 
         if self._anim_group is not None:
-            self._anim_group.stop()
+            with contextlib.suppress(RuntimeError):
+                self._anim_group.stop()
+            self._anim_group = None
         cur_w = self.width() or target_w
         group = QParallelAnimationGroup(self)
         for prop in (b"minimumWidth", b"maximumWidth"):
@@ -271,8 +272,13 @@ class SidebarWidget(QWidget):
             anim.setEndValue(target_w)
             anim.setEasingCurve(QEasingCurve.Type.OutCubic)
             group.addAnimation(anim)
-        group.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+        group.finished.connect(lambda g=group: self._clear_anim_group(g))
         self._anim_group = group
+        group.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+
+    def _clear_anim_group(self, group: QParallelAnimationGroup) -> None:
+        if self._anim_group is group:
+            self._anim_group = None
 
     def _make_cmd(self, key: str) -> Callable[[], None]:
         def _emit() -> None:
@@ -437,7 +443,7 @@ class StatusBarWidget(QWidget):
 
         self._pct_lbl = QLabel("")
         self._pct_lbl.setObjectName("Muted")
-        self._pct_lbl.setFixedWidth(36)
+        self._pct_lbl.setMinimumWidth(44)
         self._pct_lbl.hide()
         st.addWidget(self._pct_lbl)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
@@ -108,3 +109,42 @@ def build_recent_options(preferred: str, recents: list[str]) -> list[tuple[str, 
     """Build deduplicated `(path, friendly_label)` tuples for Recent Sandboxes menu."""
     paths = list(dict.fromkeys([preferred, *recents]))
     return [(p, f"Recent: {Path(p).name or p}") for p in paths if p.strip()]
+
+
+def bind_tk_shortcuts(
+    root: tk.Tk,
+    view_order: tuple[str, ...],
+    *,
+    select_view: Callable[[str], None],
+    on_scan: Callable[[], None],
+    on_recover: Callable[[], None],
+    on_cycle_theme: Callable[[], None],
+    on_scale_delta: Callable[[float], None],
+    on_scale_reset: Callable[[], None],
+) -> None:
+    """Bind cross-platform Control/Command workbench shortcuts on a Tk root."""
+
+    def _nav(key: str) -> Callable[[tk.Event[tk.Misc]], None]:
+        return lambda _e: select_view(key)
+
+    def _wrap(cb: Callable[[], None]) -> Callable[[tk.Event[tk.Misc]], None]:
+        return lambda _e: cb()
+
+    mods = ("Control", "Command") if sys.platform == "darwin" else ("Control",)
+    for mod in mods:
+        for idx, view_key in enumerate(view_order, 1):
+            root.bind(f"<{mod}-Key-{idx}>", _nav(view_key))
+        for key, fn in (
+            ("s", on_scan),
+            ("S", on_scan),
+            ("r", on_recover),
+            ("R", on_recover),
+            ("t", on_cycle_theme),
+            ("T", on_cycle_theme),
+            ("equal", lambda: on_scale_delta(0.1)),
+            ("plus", lambda: on_scale_delta(0.1)),
+            ("minus", lambda: on_scale_delta(-0.1)),
+            ("0", on_scale_reset),
+        ):
+            root.bind(f"<{mod}-{key}>", _wrap(fn))
+    root.bind("<F1>", _nav("about"))

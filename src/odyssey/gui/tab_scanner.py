@@ -165,7 +165,7 @@ class ScannerTab(ttk.Frame):
         self._log_viewer = ReadableLogViewer(
             self._bottom_stack,
             palette=palette,
-            on_export=lambda msg: self._on_notify("Log Exported", msg, "success"),
+            on_notify=self._on_notify,
         )
 
         self._switch_bottom("details")
@@ -211,8 +211,15 @@ class ScannerTab(ttk.Frame):
         name = Path(event.file_path).name
         self._log_viewer.append(level, f"{event.event_type.upper()} {name} — {event.summary}")
 
-    def clear_console(self) -> None:
-        self._log_viewer.clear()
+    def clear_results(self) -> None:
+        """Reset KPI cards, table rows, and detail viewer after recovery completes."""
+        self._last_report = None
+        for card in self._cards:
+            card.set_value(0)
+        for item in self._tree.get_children():
+            self._tree.delete(item)
+        self._findings_by_iid.clear()
+        self._viewer.set_data(None)
 
     def display_report(self, report: ScanReport) -> None:
         self._last_report = report

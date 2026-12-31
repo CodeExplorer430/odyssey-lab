@@ -32,11 +32,13 @@ class ModernLogView(QWidget):
         *,
         palette: ThemePalette,
         on_export: Callable[[str], None] | None = None,
+        on_notify: Callable[[str, str, str], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._palette = palette
         self._on_export = on_export
+        self._on_notify = on_notify
         self._entries: list[tuple[str, str, str]] = []
         self._row_widgets: list[QFrame] = []
         self._empty_hint: QLabel | None = None
@@ -152,9 +154,10 @@ class ModernLogView(QWidget):
 
         lvl_col = self._level_color(level)
         badge = QLabel(level)
+        badge.setObjectName("Chip")
         badge.setStyleSheet(
             f"color: {lvl_col}; border: 1px solid {lvl_col}; border-radius: 10px; "
-            f"padding: 1px 8px; font-weight: 700; font-size: 8pt;"
+            "padding: 1px 8px; font-weight: 700;"
         )
         r.addWidget(badge)
 
@@ -225,8 +228,13 @@ class ModernLogView(QWidget):
         try:
             Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
         except OSError as exc:
-            if self._on_export is not None:
+            if self._on_notify is not None:
+                self._on_notify("Export Failed", str(exc), "error")
+            elif self._on_export is not None:
                 self._on_export(f"Export failed: {exc}")
             return
-        if self._on_export is not None:
-            self._on_export(f"Exported log to {Path(out).name}")
+        msg = f"Exported log to {Path(out).name}"
+        if self._on_notify is not None:
+            self._on_notify("Log Exported", msg, "success")
+        elif self._on_export is not None:
+            self._on_export(msg)

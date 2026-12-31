@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import html
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,7 +13,9 @@ OUTPUT_PDF = ROOT / "docs" / "Odyssey-Security-Lab-Defense-Deck.pdf"
 
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
-from _deck_slides import slides_1_to_5, slides_6_to_10  # noqa: E402
+from _deck_slides import slides_1_to_5  # noqa: E402
+from _deck_slides_part2 import slides_6_to_10  # noqa: E402
+from _pdf_utils import encode_png_data_uri, render_html_to_pdf  # noqa: E402
 from _report_diagrams import architecture_svg, workflow_svg  # noqa: E402
 from odyssey.constants import APP_NAME, APP_VERSION, COURSE_NAME, INSTITUTION  # noqa: E402
 
@@ -136,11 +134,6 @@ _DECK_CSS = """
 """
 
 
-def _b64_png(filename: str) -> str:
-    data = base64.b64encode((ASSETS_DIR / filename).read_bytes()).decode("ascii")
-    return f"data:image/png;base64,{data}"
-
-
 def build_deck_html() -> str:
     """Compile the complete 10-slide HTML5 oral defense deck."""
     logo_svg = LOGO_SVG_PATH.read_text(encoding="utf-8")
@@ -152,16 +145,16 @@ def build_deck_html() -> str:
         logo_svg=logo_svg,
         arch_svg=architecture_svg(),
         flow_svg=workflow_svg(),
-        shot_light=_b64_png("gui_light_preview.png"),
+        shot_light=encode_png_data_uri(ASSETS_DIR, "gui_light_preview.png"),
     )
     part2 = slides_6_to_10(
         app_name=APP_NAME,
         app_version=APP_VERSION,
         institution=INSTITUTION,
         course=COURSE_NAME,
-        shot_cipher=_b64_png("gui_cipher_lab_preview.png"),
-        shot_dark=_b64_png("gui_dark_preview.png"),
-        shot_settings=_b64_png("gui_settings_preview.png"),
+        shot_cipher=encode_png_data_uri(ASSETS_DIR, "gui_cipher_lab_preview.png"),
+        shot_dark=encode_png_data_uri(ASSETS_DIR, "gui_dark_preview.png"),
+        shot_settings=encode_png_data_uri(ASSETS_DIR, "gui_settings_preview.png"),
     )
     esc = html.escape
     return (
@@ -171,42 +164,14 @@ def build_deck_html() -> str:
     )
 
 
-def _find_browser() -> str | None:
-    for candidate in ("google-chrome", "chromium", "chromium-browser"):
-        found = shutil.which(candidate)
-        if found:
-            return found
-    return None
-
-
 def main() -> int:
     """Render docs/Odyssey-Security-Lab-Defense-Deck.pdf."""
-    browser = _find_browser()
-    if browser is None:
-        print("Error: google-chrome or chromium is required to render the PDF.", file=sys.stderr)
-        return 1
-
-    html_content = build_deck_html()
-    OUTPUT_PDF.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as td:
-        html_path = Path(td) / "defense_deck.html"
-        html_path.write_text(html_content, encoding="utf-8")
-        cmd = [
-            browser,
-            "--headless",
-            "--disable-gpu",
-            "--no-pdf-header-footer",
-            f"--print-to-pdf={OUTPUT_PDF}",
-            html_path.as_uri(),
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if result.returncode != 0 or not OUTPUT_PDF.is_file():
-            print(result.stderr, file=sys.stderr)
-            return 1
-
-    size_kb = OUTPUT_PDF.stat().st_size / 1024.0
-    print(f"Generated {OUTPUT_PDF.relative_to(ROOT)} ({size_kb:.1f} KiB)")
-    return 0
+    return render_html_to_pdf(
+        build_deck_html(),
+        output_pdf=OUTPUT_PDF,
+        temp_filename="defense_deck.html",
+        repo_root=ROOT,
+    )
 
 
 if __name__ == "__main__":

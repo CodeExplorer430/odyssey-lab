@@ -168,3 +168,41 @@ def test_opendocument_oversized_xml_is_rejected(tmp_path: Path, monkeypatch: obj
     text, err = DocumentProcessor().extract_text(od_path)
     assert text is None
     assert err is not None and "size cap" in err
+
+
+def test_rtf_nested_destinations_and_docx_metadata_recovery(tmp_path: Path) -> None:
+    processor = DocumentProcessor()
+
+    # Nested RTF fonttbl & ignorable {\*\stylesheet ...} groups must be stripped cleanly
+    rtf_path = tmp_path / "nested.rtf"
+    rtf_path.write_text(
+        r"{\rtf1\ansi{\fonttbl{\f0\fnil Arial;}{\f1 Times;}}"
+        r"{\*\stylesheet{\s0 Normal;}}\pard Keep \{braces\} \par Line Two}",
+        encoding="utf-8",
+    )
+    text, err = processor.extract_text(rtf_path)
+    assert err is None and text is not None
+    assert "Arial" not in text and "Normal" not in text
+    assert "Keep {braces}" in text and "Line Two" in text
+
+    if get_document_capabilities().docx:
+        enc_docx = tmp_path / "vig_ODYSSEY_ENCRYPTED.docx"
+        ok, w_err = processor.write_encrypted_docx(
+            original_name="vig.docx",
+            encrypted_text="Sample ciphertext",
+            algorithm="vigenere",
+            output_path=enc_docx,
+            cipher_metadata={"algorithm": "vigenere", "key": "ODYSSEY"},
+        )
+        assert ok is True and w_err is None
+        extracted, e_err = processor.extract_text(enc_docx)
+        assert e_err is None and extracted is not None
+        assert "Cipher-Metadata:" in extracted and "ODYSSEY" in extracted
+
+        rec_docx = tmp_path / "vig_RECOVERED.docx"
+        ok2, w_err2 = processor.write_recovered_docx(
+            source_name=enc_docx.name, decrypted_text="Recovered plaintext", output_path=rec_docx
+        )
+        assert ok2 is True and w_err2 is None
+        rec_text, r_err = processor.extract_text(rec_docx)
+        assert r_err is None and rec_text is not None and "Recovered plaintext" in rec_text

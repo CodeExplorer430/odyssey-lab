@@ -2,6 +2,15 @@
 
 All notable changes to **Odyssey Security Lab (`odyssey-lab`)** are documented here.
 
+## [4.1.2] - 2026-12-31
+
+### Fixed
+- **Qt 6 Animation Crash (`DeleteWhenStopped`)**: Cleared finished `QAbstractAnimation` references and guarded `.stop()` across `SidebarWidget`, `ToggleSwitch`, `AnimatedMetricCard`, `FadeStackedWidget`, and `FrequencyChartWidget`, preventing `RuntimeError: Internal C++ object already deleted` on repeated triggers with default `reduce_motion=False`.
+- **Command Palette & Qt/Tk UX Polish**: Prevented double action execution in `CommandPaletteDialog`, added blur auto-dismiss and single-instance tracking, fixed `QPushButton:focus` specificity overrides, cleared stale Scanner selection & Tkinter findings after recovery, debounced Settings text-scale slider & cached VM probes, synced TopBar sandbox picker with Settings, fixed disabled Shift `ValueError` in Cipher Lab, fixed log export error toast level, added busy-state guards on shortcuts, and fixed 140% scale text clipping.
+- **Light-Theme WCAG 2.1 AA Contrast**: Darkened `medium` (`#92400E`) and `ok` (`#166534`) in `light` and `daylight` themes (`>= 5.5:1` on `card` and `bg`) and expanded WCAG contrast tests across all severity tokens.
+- **Core Safety, Recovery & Cryptanalysis Hardening**: Added `SandboxGuard(..., require_marker=False)` root protection to `AntivirusRemediator.recover()`, preserved snapshots & logged errors on partial backup tampering or missing `sha256`, fixed `SandboxGuard.assert_confined()` macOS `/tmp` self-check & internal symlink-loop traversal, deferred `--init-sandbox` folder creation until after consent/VM gates, fixed `KeyError` on `'ß'`/PDF ligatures (`ﬁ`/`ﬂ`) and 2-letter Vigenère classification in `crypto/detector.py`, guarded `_recover_docx()` exceptions/size cap, prevented binary stem-collision overwrite & line-1 indentation stripping in `_recover_text()`, added nested-brace RTF destination stripping, PPTX table extraction, and XLSX char cap.
+- **Packaging, Launchers & Docs**: Added `collect_data_files("docx")` and `collect_data_files("pptx")` to `packaging/odyssey.spec`, fixed all 4 cross-OS launchers (`.venv` -> `PATH` -> `uv run` -> `python -m odyssey`), added `--version` to Windows release smoke test, normalized `README.md` to LF and `.bat` CRLF / `.ico` binary in `.gitattributes`, refactored PDF scripts below 400 lines, and synchronized both NTC PDFs (`72` tests, `91` mypy files).
+
 ## [4.1.1] - 2026-12-31
 
 ### Security & Safety Hardening

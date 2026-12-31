@@ -39,6 +39,8 @@ class GuiController:
         self._busy = False
         self._lock = threading.Lock()
         self._watcher: SandboxWatcher | None = None
+        self._watch_token = 0
+        self._shutting_down = False
 
     @property
     def quarantine(self) -> QuarantineManager:
@@ -63,7 +65,14 @@ class GuiController:
             return self._watcher is not None
 
     def _on_log(self, category: str, message: str) -> None:
-        self._events.put(GuiEvent(kind="log", payload=(category, message)))
+        if not self._shutting_down:
+            self._events.put(GuiEvent(kind="log", payload=(category, message)))
+
+    def shutdown(self) -> None:
+        """Stop active watcher and unsubscribe logger during window teardown."""
+        self._shutting_down = True
+        self._logger.unsubscribe(self._on_log)
+        self.stop_watch()
 
     def _emit_progress(self, percent: int, status: str) -> None:
         clamped = max(0, min(100, percent))
@@ -85,12 +94,13 @@ class GuiController:
             if self._busy:
                 return False
             self._busy = True
+            scanner = self._scanner
 
         def _worker() -> None:
             try:
                 self._emit_progress(15, "Resolving target directories...")
                 self._emit_progress(45, "Scanning files, signatures, and cipher heuristics...")
-                report = self._scanner.scan(directories)
+                report = scanner.scan(directories)
                 self._emit_progress(100, f"Scan complete — {report.threats_detected} finding(s)")
                 self._events.put(GuiEvent(kind="scan_complete", payload=report))
             except Exception as exc:
@@ -110,12 +120,13 @@ class GuiController:
             if self._busy:
                 return False
             self._busy = True
+            remediator = self._remediator
 
         def _worker() -> None:
             try:
                 self._emit_progress(20, "Unlocking files and checking sandbox snapshots...")
                 self._emit_progress(60, "Decrypting, disinfecting, and cleaning artifacts...")
-                report = self._remediator.recover(
+                report = remediator.recover(
                     target_dir,
                     restore_snapshot=True,
                     remove_artifacts=True,
@@ -170,6 +181,8 @@ class GuiController:
         with self._lock:
             if self._watcher is not None:
                 return False
+            self._watch_token += 1
+            my_token = self._watch_token
             watcher = SandboxWatcher(
                 target_dir,
                 quarantine_dir=self._quarantine.quarantine_dir,
@@ -187,10 +200,13 @@ class GuiController:
             except Exception as exc:
                 self._events.put(GuiEvent(kind="error", payload=str(exc)))
             finally:
+                emit_stop = False
                 with self._lock:
-                    if self._watcher is watcher:
+                    if self._watcher is watcher and self._watch_token == my_token:
                         self._watcher = None
-                self._events.put(GuiEvent(kind="watch_stopped", payload=None))
+                        emit_stop = True
+                if emit_stop:
+                    self._events.put(GuiEvent(kind="watch_stopped", payload=None))
 
         threading.Thread(target=_worker, daemon=True).start()
         return True

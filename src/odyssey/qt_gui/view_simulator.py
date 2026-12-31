@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -114,8 +115,10 @@ class SimulatorView(QWidget):
         mode_row.addStretch(1)
         c_box.addLayout(mode_row)
 
-        opts_row = QHBoxLayout()
-        opts_row.setSpacing(16)
+        opts_grid = QGridLayout()
+        opts_grid.setContentsMargins(0, 0, 0, 0)
+        opts_grid.setHorizontalSpacing(18)
+        opts_grid.setVerticalSpacing(6)
         self._seed_cb = ModernCheckBox("Seed sample files if empty", palette=palette)
         self._seed_cb.setChecked(True)
         self._infect_cb = ModernCheckBox("Create marker-tagged copies", palette=palette)
@@ -124,12 +127,12 @@ class SimulatorView(QWidget):
         self._rec_cb.setChecked(default_recursive)
         self._popup_cb = ModernCheckBox("Preview educational popup", palette=palette)
         self._popup_cb.setChecked(False)
-        opts_row.addWidget(self._seed_cb)
-        opts_row.addWidget(self._infect_cb)
-        opts_row.addWidget(self._rec_cb)
-        opts_row.addWidget(self._popup_cb)
-        opts_row.addStretch(1)
-        c_box.addLayout(opts_row)
+        opts_grid.addWidget(self._seed_cb, 0, 0)
+        opts_grid.addWidget(self._infect_cb, 0, 1)
+        opts_grid.addWidget(self._rec_cb, 1, 0)
+        opts_grid.addWidget(self._popup_cb, 1, 1)
+        opts_grid.setColumnStretch(2, 1)
+        c_box.addLayout(opts_grid)
 
         self._consent_cb = ModernCheckBox(
             "I confirm this simulation is for authorized academic study "

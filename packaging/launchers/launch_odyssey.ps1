@@ -14,8 +14,10 @@ Set-Location $RepoRoot
 $VenvBin = Join-Path $RepoRoot ".venv\Scripts\odyssey-lab.exe"
 if (Test-Path $VenvBin) {
     & $VenvBin @PassThruArgs
+} elseif (Get-Command odyssey-lab -ErrorAction SilentlyContinue) {
+    & odyssey-lab @PassThruArgs
 } elseif (Get-Command uv -ErrorAction SilentlyContinue) {
-    & uv run --no-sync odyssey-lab @PassThruArgs
+    & uv run odyssey-lab @PassThruArgs
 } else {
     & python -m odyssey @PassThruArgs
 }

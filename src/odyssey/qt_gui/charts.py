@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import (
     QColor,
@@ -41,16 +43,22 @@ class FrequencyChartWidget(QWidget):
         self._palette = palette
         self.update()
 
+    def _clear_anim(self, anim: QVariantAnimation) -> None:
+        if self._anim is anim:
+            self._anim = None
+
     def set_frequencies(self, freq_map: dict[str, float]) -> None:
         target = [freq_map.get(ch, 0.0) for ch in _ALPHABET]
+        if self._anim is not None:
+            with contextlib.suppress(RuntimeError):
+                self._anim.stop()
+            self._anim = None
         if self.reduce_motion:
             self._values = list(target)
             self._target_values = list(target)
             self.update()
             return
 
-        if self._anim is not None:
-            self._anim.stop()
         self._start_values = list(self._values)
         self._target_values = list(target)
 
@@ -60,8 +68,9 @@ class FrequencyChartWidget(QWidget):
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.valueChanged.connect(self._on_anim_frame)
-        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+        anim.finished.connect(lambda a=anim: self._clear_anim(a))
         self._anim = anim
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
     def _on_anim_frame(self, t_val: object) -> None:
         t = float(t_val) if isinstance(t_val, (int, float)) else 1.0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -10,6 +11,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 
 PySide6 = pytest.importorskip("PySide6")
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton  # noqa: E402
 
 from odyssey.antivirus.quarantine import QuarantineManager  # noqa: E402
@@ -27,6 +30,7 @@ from odyssey.qt_gui.controls import (  # noqa: E402
     StyledComboBox,
     ToggleSwitch,
 )
+from odyssey.qt_gui.feedback import AnimatedMetricCard  # noqa: E402
 from odyssey.qt_gui.icons import make_icon  # noqa: E402
 from odyssey.qt_gui.stylesheet import build_qss  # noqa: E402
 from odyssey.qt_gui.summary_panel import VisualSummaryPanel  # noqa: E402
@@ -407,3 +411,130 @@ def test_qt_worker_threaded_scan_error_reset_and_shutdown(
     assert worker.is_watching is True
     worker.shutdown()
     assert worker.is_watching is False
+
+
+def test_qt_animations_survive_repeated_triggers_without_reduce_motion(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    """Regression: DeleteWhenStopped animations must not crash on 2nd trigger."""
+    sandbox = tmp_path / "anim_box"
+    SandboxGuard.initialize(sandbox)
+
+    win = OdysseyQtWindow(
+        initial_target=sandbox,
+        quarantine_dir=tmp_path / "anim_vault",
+        reduce_motion=False,
+        config_path=tmp_path / "anim_prefs.json",
+    )
+    try:
+        win.show()
+        qapp.processEvents()
+
+        # 1. Sidebar collapse/expand animation twice
+        win.sidebar.toggle_collapsed()
+        deadline = time.monotonic() + 0.35
+        while time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+        win.sidebar.toggle_collapsed()
+        qapp.processEvents()
+        assert not win.sidebar.is_collapsed
+
+        # 2. ToggleSwitch programmatic setChecked + two user toggles
+        sw = ToggleSwitch("Motion", palette=THEMES["dark"], reduce_motion=False)
+        sw.setChecked(True)
+        assert sw._anim is None
+        sw.toggle()
+        deadline = time.monotonic() + 0.3
+        while time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+        sw.toggle()
+        qapp.processEvents()
+        sw.close()
+
+        # 3. AnimatedMetricCard repeated set_value after completion
+        card = AnimatedMetricCard("Findings", palette=THEMES["dark"], role="high")
+        card.set_value(12, reduce_motion=False)
+        deadline = time.monotonic() + 0.35
+        while time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+        card.set_value(24, reduce_motion=False)
+        qapp.processEvents()
+        card.close()
+
+        # 4. FrequencyChartWidget repeated set_frequencies after completion
+        chart = FrequencyChartWidget(palette=THEMES["dark"])
+        chart.reduce_motion = False
+        chart.set_frequencies(compute_letter_frequencies("Odyssey Security Lab"))
+        deadline = time.monotonic() + 0.35
+        while time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(0.02)
+        chart.set_frequencies(compute_letter_frequencies("National Teachers College"))
+        qapp.processEvents()
+        chart.close()
+    finally:
+        win.close()
+
+
+def test_command_palette_single_execution_and_scanner_stale_reset(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    """Verify Command Palette fires once, Scanner clears stale selection, Cipher ignores shift."""
+    from odyssey.models import ScanReport
+    from odyssey.qt_gui.command_palette import CommandEntry, CommandPaletteDialog
+
+    sandbox = tmp_path / "ux_box"
+    SandboxGuard.initialize(sandbox)
+
+    # 1. CommandPaletteDialog fires selected action strictly once on Enter / double call
+    calls: list[str] = []
+    dlg = CommandPaletteDialog(
+        [CommandEntry("Action", "Run Once", "", "play", lambda: calls.append("fired"))],
+        palette=THEMES["dark"],
+    )
+    dlg.open_centered()
+    qapp.processEvents()
+    ev = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier)
+    dlg.keyPressEvent(ev)
+    dlg._run_selected()
+    qapp.processEvents()
+    assert calls == ["fired"]
+
+    win = OdysseyQtWindow(
+        initial_target=sandbox,
+        quarantine_dir=tmp_path / "ux_vault",
+        reduce_motion=True,
+        config_path=tmp_path / "ux_prefs.json",
+    )
+    try:
+        win.show()
+        qapp.processEvents()
+
+        # 2. Repeated open_command_palette replaces prior dialog instead of duplicating
+        p1 = win.open_command_palette()
+        p2 = win.open_command_palette()
+        qapp.processEvents()
+        assert p1 is not p2
+        p2.close()
+
+        # 3. ScannerView.display_report resets stale _selected_finding and hides Analyze button
+        dummy_finding = AntivirusScanner().scan([sandbox])
+        win.scanner_view._analyze_btn.show()
+        win.scanner_view.display_report(
+            ScanReport(scanned_roots=[str(sandbox)], started_at=dummy_finding.started_at)
+        )
+        assert win.scanner_view._selected_finding is None
+        assert win.scanner_view._analyze_btn.isHidden()
+
+        # 4. CipherLabView ignores invalid text in disabled Shift field when using Vigenere
+        vig_idx = win.cipher_view._cipher_cb.findData("vigenere")
+        assert vig_idx >= 0
+        win.cipher_view._cipher_cb.setCurrentIndex(vig_idx)
+        win.cipher_view._shift_edit.setText("not-a-number")
+        win.cipher_view._encrypt()
+        assert win.cipher_view._cipher_out.toPlainText().strip() != ""
+    finally:
+        win.close()

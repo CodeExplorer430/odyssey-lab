@@ -3,7 +3,7 @@
 **Course**: PC7 — Information Assurance and Security 1  
 **Institution**: National Teachers College (NTC)  
 **Title**: *Code vs. Code: Creating a Simple Virus and Developing an Antivirus*  
-**Project Name**: Odyssey Security Lab (`odyssey-lab` v4.1.1)  
+**Project Name**: Odyssey Security Lab (`odyssey-lab` v4.1.2)  
 **Student / Author**: Rhence Bryan G. Tavera (BSIT)  
 **Reference Specification**: [NTC PC7 Assignment Specification (PDF)](reference/ntc-pc7-ias1-project-specification.pdf)  
 **Printable Academic PDF**: [Odyssey-Security-Lab-Project-Report.pdf](Odyssey-Security-Lab-Project-Report.pdf) (regenerated via `make report-pdf`)
@@ -28,7 +28,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the complete system architecture and 
 ### 2.1 Educational Simulator (`odyssey-sim`)
 1. **Safety Gate**: Verifies `SandboxGuard` confinement (blocks system/home roots and symlinks; requires `.odyssey_sandbox`), requests explicit educational consent, and performs read-only cross-platform VM/sandbox detection (Linux DMI/procfs/container markers, macOS `sysctl`, Windows Sandbox `WDAGUtilityAccount` & hypervisor paths).
 2. **Pre-Run Snapshot (Reversible-Replace Mode)**: When `--mode reversible-replace` is selected, copies every eligible target file verbatim into `.odyssey_snapshot/<run_id>/` with SHA-256 hashes before touching any file.
-3. **File Duplication & Marker Injection**: Creates ciphered copies (`*_ODYSSEY_ENCRYPTED.*`) and disjoint marker-tagged duplicates (`*_ODYSSEY_INFECTED.*`) across 32 text/code formats, built-in `.rtf` & OpenDocument (`.odt`, `.ods`, `.odp`), and optional Office/PDF formats (`.docx`, `.pdf`, `.xlsx`, `.pptx`).
+3. **File Duplication & Marker Injection**: Creates ciphered copies (`*_ODYSSEY_ENCRYPTED.*`) and disjoint marker-tagged duplicates (`*_ODYSSEY_INFECTED.*`) across 32 text/code/RTF formats, built-in OpenDocument (`.odt`, `.ods`, `.odp`), and optional Office/PDF formats (`.docx`, `.pdf`, `.xlsx`, `.pptx`).
 4. **Bounded Popup Loop**: Dynamically encrypts educational messages with the active cipher and shows ciphertext vs. plaintext via the Qt 6 Simulator Studio preview dialog, Tkinter popup loop, or structured headless CLI logs.
 5. **Temporary File Lock**: Temporarily prefixes generated artifacts with `ODYSSEY_LOCKED_`, pauses briefly, and guarantees restoration inside a `finally` block even on interruption.
 6. **Forensic Artifacts**: Generates `odyssey_encrypted_payload.dat`, `odyssey_encryption_manifest.json`, `odyssey_infection_manifest.json`, `.odyssey_infection_marker`, and `odyssey_activity.log`.

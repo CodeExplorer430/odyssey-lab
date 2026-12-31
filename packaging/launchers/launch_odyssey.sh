@@ -5,8 +5,10 @@ cd "$REPO_ROOT"
 
 if [ -x "$REPO_ROOT/.venv/bin/odyssey-lab" ]; then
   exec "$REPO_ROOT/.venv/bin/odyssey-lab" "$@"
+elif command -v odyssey-lab >/dev/null 2>&1; then
+  exec odyssey-lab "$@"
 elif command -v uv >/dev/null 2>&1; then
-  exec uv run --no-sync odyssey-lab "$@"
+  exec uv run odyssey-lab "$@"
 else
   exec python3 -m odyssey "$@"
 fi

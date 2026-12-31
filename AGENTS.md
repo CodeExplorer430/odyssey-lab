@@ -34,7 +34,7 @@ Odyssey Security Lab is an **academic cybersecurity simulator and companion anti
 Run before declaring local readiness (Gate B1) and mirrored identically in `.github/workflows/ci.yml`:
 
 ```bash
-uv run python scripts/verify.py
+uv run --no-sync python scripts/verify.py
 ```
 
 `scripts/verify.py` executes in order:

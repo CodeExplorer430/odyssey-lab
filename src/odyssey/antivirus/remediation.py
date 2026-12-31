@@ -32,7 +32,7 @@ from odyssey.crypto.registry import create_cipher, create_cipher_from_metadata
 from odyssey.documents.processor import DocumentProcessor
 from odyssey.logging_utils import EventLogger
 from odyssey.models import RecoveryReport
-from odyssey.safety.sandbox import SandboxGuard, SnapshotManager
+from odyssey.safety.sandbox import SandboxGuard, SandboxSecurityError, SnapshotManager
 
 _CIPHER_META_RE = re.compile(r"Cipher-Metadata:\s*(\{.*?\})")
 _ORIGINAL_FILE_RE = re.compile(r"^Original File:\s*(.+)$", re.MULTILINE)
@@ -47,6 +47,8 @@ _LEGACY_MARKER_SUBSTRINGS: tuple[str, ...] = (
     "Educational Virus Injection",
     "Educational Malware Injection",
     "Educational Malware Simulation",
+    "Virus Code Injection",
+    "Script Infection",
     "Infection performed for educational cybersecurity research",
     "National Teachers College - Security Analysis Project",
     "NO BACKUP FILE WAS CREATED",
@@ -110,9 +112,13 @@ class AntivirusRemediator:
         report = RecoveryReport(target_dir=str(resolved_dir))
         start_mono = time.monotonic()
 
-        if not resolved_dir.is_dir():
-            report.errors.append(f"Target directory does not exist: {resolved_dir}")
+        try:
+            guard = SandboxGuard(target_dir, require_marker=False)
+        except SandboxSecurityError as exc:
+            report.errors.append(str(exc))
             return report
+        resolved_dir = guard.root
+        report.target_dir = str(resolved_dir)
 
         # Step 1: Unlock any lingering ODYSSEY_LOCKED_* files
         self._unlock_files(resolved_dir, report)
@@ -190,19 +196,26 @@ class AntivirusRemediator:
             snapshots = manager.list_snapshots()
             if not snapshots:
                 return
-            latest_id = snapshots[-1]
-            restored, verified = manager.restore_snapshot(latest_id)
-            report.snapshot_files_restored += restored
-            report.verified_hashes += verified
-            if restored > 0 and verified == restored:
-                shutil.rmtree(manager.base_dir / latest_id, ignore_errors=True)
-                if not manager.list_snapshots():
-                    shutil.rmtree(manager.base_dir, ignore_errors=True)
-                self._logger.log(
-                    f"Restored {restored} original file(s) from snapshot "
-                    f"({verified} hash-verified)",
-                    "SUCCESS",
-                )
+            for snap_id in snapshots:
+                expected = manager.snapshot_entry_count(snap_id)
+                restored, verified = manager.restore_snapshot(snap_id)
+                report.snapshot_files_restored += restored
+                report.verified_hashes += verified
+                if expected > 0 and restored == expected and verified == expected:
+                    shutil.rmtree(manager.base_dir / snap_id, ignore_errors=True)
+                    self._logger.log(
+                        f"Restored {restored} original file(s) from snapshot '{snap_id}' "
+                        f"({verified} hash-verified)",
+                        "SUCCESS",
+                    )
+                else:
+                    report.errors.append(
+                        f"Snapshot '{snap_id}' integrity mismatch: "
+                        f"restored {restored}/{expected}, verified {verified}/{expected} "
+                        "(snapshot preserved)"
+                    )
+            if not manager.list_snapshots():
+                shutil.rmtree(manager.base_dir, ignore_errors=True)
         except Exception as exc:
             report.errors.append(f"Snapshot restore error: {exc}")
 
@@ -281,40 +294,47 @@ class AntivirusRemediator:
         info: dict[str, Any] | None,
         report: RecoveryReport,
     ) -> bool:
-        text, err = self._documents.extract_text(encrypted_path)
-        if err or text is None:
-            report.errors.append(f"DOCX recovery failed for {encrypted_path.name}: {err}")
-            return False
+        try:
+            if encrypted_path.stat().st_size > MAX_CONTENT_SCAN_BYTES:
+                report.errors.append(f"Encrypted DOCX exceeds size cap: {encrypted_path.name}")
+                return False
+            text, err = self._documents.extract_text(encrypted_path)
+            if err or text is None:
+                report.errors.append(f"DOCX recovery failed for {encrypted_path.name}: {err}")
+                return False
 
-        cipher = self._resolve_cipher(text, info)
-        body_lines = [
-            line
-            for line in text.splitlines()
-            if not (
-                _is_odyssey_comment(line)
-                or line.startswith("Encrypted Document -")
-                or line.startswith("Encrypted Content:")
-                or line.startswith("Educational Note:")
-                or line.startswith("This document was encrypted")
-                or line.startswith("This document has been encrypted")
-                or line.startswith("ROT13 is a simple Caesar cipher")
-                or line.startswith("This is part of a cybersecurity")
+            cipher = self._resolve_cipher(text, info)
+            body_lines = [
+                line
+                for line in text.splitlines()
+                if not (
+                    _is_odyssey_comment(line)
+                    or line.startswith("Encrypted Document -")
+                    or line.startswith("Encrypted Content:")
+                    or line.startswith("Educational Note:")
+                    or line.startswith("This document was encrypted")
+                    or line.startswith("This document has been encrypted")
+                    or line.startswith("ROT13 is a simple Caesar cipher")
+                    or line.startswith("This is part of a cybersecurity")
+                )
+            ]
+            decrypted = strip_infection_markers(cipher.decrypt("\n".join(body_lines)))
+            stem = encrypted_path.stem.replace(ENCRYPTED_SUFFIX, "")
+            out_path = encrypted_path.parent / f"{stem}{RECOVERED_SUFFIX}.docx"
+            ok, write_err = self._documents.write_recovered_docx(
+                source_name=encrypted_path.name,
+                decrypted_text=decrypted,
+                output_path=out_path,
             )
-        ]
-        decrypted = strip_infection_markers(cipher.decrypt("\n".join(body_lines)))
-        stem = encrypted_path.stem.replace(ENCRYPTED_SUFFIX, "")
-        out_path = encrypted_path.parent / f"{stem}{RECOVERED_SUFFIX}.docx"
-        ok, write_err = self._documents.write_recovered_docx(
-            source_name=encrypted_path.name,
-            decrypted_text=decrypted,
-            output_path=out_path,
-        )
-        if ok:
-            report.word_docs_recovered += 1
-            report.files_decrypted += 1
-            return True
-        report.errors.append(f"DOCX write failed for {out_path.name}: {write_err}")
-        return False
+            if ok:
+                report.word_docs_recovered += 1
+                report.files_decrypted += 1
+                return True
+            report.errors.append(f"DOCX write failed for {out_path.name}: {write_err}")
+            return False
+        except Exception as exc:
+            report.errors.append(f"DOCX decryption failed for {encrypted_path.name}: {exc}")
+            return False
 
     def _recover_text(
         self,
@@ -336,7 +356,9 @@ class AntivirusRemediator:
                     break
 
             body = [line for line in lines[start_idx:] if not _is_odyssey_comment(line)]
-            decrypted = strip_infection_markers(cipher.decrypt("\n".join(body).strip()))
+            while body and body[-1] == "":
+                body.pop()
+            decrypted = strip_infection_markers(cipher.decrypt("\n".join(body)))
 
             # Determine clean output filename preserving original extension where safe
             orig_match = _ORIGINAL_FILE_RE.search(raw)
@@ -350,7 +372,21 @@ class AntivirusRemediator:
             # Binary Office/PDF/OpenDocument extracted text is recovered as .txt safely
             binary_exts = {".pdf", ".xlsx", ".pptx", ".docx", ".odt", ".ods", ".odp"}
             out_ext = orig_ext if orig_ext not in binary_exts else ".txt"
-            out_path = encrypted_path.parent / f"{orig_stem}{RECOVERED_SUFFIX}{out_ext}"
+            enc_base = encrypted_path.stem.replace(ENCRYPTED_SUFFIX, "")
+            ext_tag = orig_ext.lstrip(".")
+            if orig_ext in binary_exts and enc_base.endswith(f"_{ext_tag}"):
+                out_stem = enc_base
+            else:
+                out_stem = orig_stem
+            out_path = encrypted_path.parent / f"{out_stem}{RECOVERED_SUFFIX}{out_ext}"
+            if (
+                out_path.exists()
+                and orig_ext in binary_exts
+                and not out_stem.endswith(f"_{ext_tag}")
+            ):
+                out_path = (
+                    encrypted_path.parent / f"{orig_stem}_{ext_tag}{RECOVERED_SUFFIX}{out_ext}"
+                )
             out_path.write_text(f"{decrypted}\n", encoding="utf-8")
             report.files_decrypted += 1
             return True
@@ -383,8 +419,10 @@ class AntivirusRemediator:
                 if entry.is_symlink():
                     continue
                 if INFECTED_SUFFIX in fname:
-                    self._dispose_threat(entry, "Odyssey infected copy", report, quarantine_threats)
-                    report.files_disinfected += 1
+                    if self._dispose_threat(
+                        entry, "Odyssey infected copy", report, quarantine_threats
+                    ):
+                        report.files_disinfected += 1
                     continue
                 if fname in ARTIFACT_FILENAMES or fname == SANDBOX_MARKER_FILE:
                     continue
@@ -400,8 +438,11 @@ class AntivirusRemediator:
                 has_marker = any(tok in content for tok in _LEGACY_MARKER_SUBSTRINGS)
                 if has_marker or fname in manifest_files or rel_key in manifest_files:
                     cleaned = strip_infection_markers(content)
-                    entry.write_text(f"{cleaned}\n", encoding="utf-8")
-                    report.files_disinfected += 1
+                    try:
+                        entry.write_text(f"{cleaned}\n", encoding="utf-8")
+                        report.files_disinfected += 1
+                    except OSError as exc:
+                        report.errors.append(f"Failed disinfecting {fname}: {exc}")
 
     def _cleanup_artifacts(self, directory: Path, report: RecoveryReport) -> None:
         for dirpath, dirnames, filenames in os.walk(directory):
@@ -425,12 +466,16 @@ class AntivirusRemediator:
         reason: str,
         report: RecoveryReport,
         quarantine_threats: bool,
-    ) -> None:
+    ) -> bool:
         try:
             if quarantine_threats:
                 self._quarantine.quarantine_file(file_path, reason=reason)
                 report.files_quarantined += 1
-            elif file_path.exists():
+                return True
+            if file_path.exists():
                 file_path.unlink()
-        except OSError as exc:
+                return True
+            return False
+        except (OSError, ValueError) as exc:
             report.errors.append(f"Failed disposing {file_path.name}: {exc}")
+            return False

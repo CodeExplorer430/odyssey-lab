@@ -39,6 +39,12 @@ def test_all_six_themes_meet_wcag_aa_contrast_ratios() -> None:
         assert contrast_ratio(pal.secondary, pal.selection_bg) >= 4.5, (
             f"{key}: secondary/selection_bg"
         )
+        assert contrast_ratio(pal.high, pal.card) >= 4.5, f"{key}: high/card"
+        assert contrast_ratio(pal.medium, pal.card) >= 4.5, f"{key}: medium/card"
+        assert contrast_ratio(pal.ok, pal.card) >= 4.5, f"{key}: ok/card"
+        assert contrast_ratio(pal.high, pal.bg) >= 4.5, f"{key}: high/bg"
+        assert contrast_ratio(pal.medium, pal.bg) >= 4.5, f"{key}: medium/bg"
+        assert contrast_ratio(pal.ok, pal.bg) >= 4.5, f"{key}: ok/bg"
 
 
 def test_motion_manager_reduce_motion_and_easing() -> None:
@@ -124,6 +130,26 @@ def test_gui_controller_async_sim_scan_watch_and_recovery(
     assert len(rec_events) == 1
     assert rec_events[0].payload.errors == []
     assert len(controller.quarantine.list_records()) > 0
+    controller.shutdown()
+
+
+def test_gui_controller_error_reset_and_quarantine_update(tmp_path: Path) -> None:
+    controller = GuiController(quarantine_dir=tmp_path / "q1")
+    new_q = tmp_path / "q2"
+    controller.set_quarantine_dir(new_q)
+    assert controller.quarantine.quarantine_dir == new_q.resolve()
+
+    bad_cfg = SimulationConfig(
+        target_dir=tmp_path / "unmarked_dir",
+        cipher_name="rot13",
+        mode=SimulationMode.NON_DESTRUCTIVE,
+        lock_duration_seconds=0.0,
+    )
+    assert controller.start_simulation(bad_cfg, init_sandbox=False) is True
+    events = _wait_until(controller, "idle")
+    assert any(e.kind == "error" for e in events)
+    assert any(e.kind == "progress" and e.payload[0] == 0 for e in events)
+    controller.shutdown()
 
 
 def _wait_until(

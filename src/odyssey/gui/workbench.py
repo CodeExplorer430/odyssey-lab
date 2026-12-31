@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import sys
 import tkinter as tk
-from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -13,7 +12,12 @@ from odyssey.assets import get_ico_path, get_icon_png_path
 from odyssey.config import UserPreferences, load_preferences, save_preferences
 from odyssey.constants import APP_NAME, APP_VERSION
 from odyssey.gui.animations import MotionManager
-from odyssey.gui.chrome import ContextHeaderBar, StatusBar, build_recent_options
+from odyssey.gui.chrome import (
+    ContextHeaderBar,
+    StatusBar,
+    bind_tk_shortcuts,
+    build_recent_options,
+)
 from odyssey.gui.controller import GuiController
 from odyssey.gui.controls import PopupRegistry
 from odyssey.gui.feedback import ToastManager
@@ -46,16 +50,13 @@ class OdysseyWorkbenchGUI:
     ) -> None:
         self._config_path = config_path
         self._prefs = load_preferences(config_path)
-        if initial_target is not None:
-            self._prefs.record_sandbox(initial_target)
-        if quarantine_dir is not None:
-            self._prefs.quarantine_dir = str(quarantine_dir)
-        if initial_theme is not None and initial_theme in THEMES:
-            self._prefs.theme = initial_theme
-        if reduce_motion is not None:
-            self._prefs.reduce_motion = reduce_motion
-        if font_scale is not None:
-            self._prefs.font_scale = round(max(0.9, min(1.4, font_scale)), 2)
+        self._prefs.apply_overrides(
+            initial_target=initial_target,
+            quarantine_dir=quarantine_dir,
+            initial_theme=initial_theme,
+            reduce_motion=reduce_motion,
+            font_scale=font_scale,
+        )
 
         self._root = tk.Tk()
         self._root.title(f"{APP_NAME} v{APP_VERSION}")
@@ -85,7 +86,7 @@ class OdysseyWorkbenchGUI:
         self.select_view("scanner")
 
         self._root.protocol("WM_DELETE_WINDOW", self._on_close)
-        self._root.after(50, self._poll_events)
+        self._poll_after_id: str | None = self._root.after(50, self._poll_events)
 
     @property
     def _palette(self) -> ThemePalette:
@@ -198,6 +199,7 @@ class OdysseyWorkbenchGUI:
             on_preview_scale=self._set_font_scale,
             on_save=self._save_settings,
             on_reset=self._reset_settings,
+            config_path=self._config_path,
         )
         self._about_tab = AboutTab(self._host, palette=self._palette)
 
@@ -211,34 +213,17 @@ class OdysseyWorkbenchGUI:
             "about": self._about_tab,
         }
 
-    def _make_shortcut_nav(self, key: str) -> Callable[[tk.Event[tk.Misc]], None]:
-        def _cmd(_event: tk.Event[tk.Misc]) -> None:
-            self.select_view(key)
-
-        return _cmd
-
     def _bind_shortcuts(self) -> None:
-        def _wrap(cb: Callable[[], None]) -> Callable[[tk.Event[tk.Misc]], None]:
-            return lambda _e: cb()
-
-        mods = ("Control", "Command") if sys.platform == "darwin" else ("Control",)
-        for mod in mods:
-            for idx, view_key in enumerate(VIEW_ORDER, 1):
-                self._root.bind(f"<{mod}-Key-{idx}>", self._make_shortcut_nav(view_key))
-            for key, fn in (
-                ("s", self._on_scan),
-                ("S", self._on_scan),
-                ("r", self._on_recover),
-                ("R", self._on_recover),
-                ("t", self._cycle_theme),
-                ("T", self._cycle_theme),
-                ("equal", lambda: self._set_font_scale(self._font_scale + 0.1)),
-                ("plus", lambda: self._set_font_scale(self._font_scale + 0.1)),
-                ("minus", lambda: self._set_font_scale(self._font_scale - 0.1)),
-                ("0", lambda: self._set_font_scale(1.0)),
-            ):
-                self._root.bind(f"<{mod}-{key}>", _wrap(fn))
-        self._root.bind("<F1>", self._make_shortcut_nav("about"))
+        bind_tk_shortcuts(
+            self._root,
+            VIEW_ORDER,
+            select_view=self.select_view,
+            on_scan=self._on_scan,
+            on_recover=self._on_recover,
+            on_cycle_theme=self._cycle_theme,
+            on_scale_delta=lambda d: self._set_font_scale(self._font_scale + d),
+            on_scale_reset=lambda: self._set_font_scale(1.0),
+        )
 
     def select_view(self, view_key: str) -> None:
         if view_key not in self._views:
@@ -257,10 +242,20 @@ class OdysseyWorkbenchGUI:
         elif view_key == "quarantine":
             self._quarantine_tab.refresh()
 
+    def _record_sandbox_path(self, path: Path | str) -> None:
+        self._prefs.record_sandbox(path)
+        save_preferences(self._prefs, self._config_path)
+        self._header_bar.set_recent_options(
+            build_recent_options(
+                self._prefs.preferred_sandbox_dir, self._prefs.recent_sandbox_dirs
+            ),
+            selected=self._prefs.preferred_sandbox_dir,
+        )
+        self._settings_view.sync_sandbox_dir(self._prefs.preferred_sandbox_dir)
+
     def _select_recent_sandbox(self, path_str: str) -> None:
         self._target_var.set(path_str)
-        self._prefs.record_sandbox(path_str)
-        save_preferences(self._prefs, self._config_path)
+        self._record_sandbox_path(path_str)
         self._inspector_tab.refresh()
         self._notify("Sandbox Selected", f"Active sandbox: {Path(path_str).name}", "info")
 
@@ -272,15 +267,7 @@ class OdysseyWorkbenchGUI:
         chosen = filedialog.askdirectory(initialdir=str(self._get_target()))
         if chosen:
             self._target_var.set(chosen)
-            self._prefs.record_sandbox(chosen)
-            save_preferences(self._prefs, self._config_path)
-            self._header_bar.set_recent_options(
-                build_recent_options(
-                    self._prefs.preferred_sandbox_dir, self._prefs.recent_sandbox_dirs
-                ),
-                selected=chosen,
-            )
-            self._settings_view.load_from_prefs(self._prefs)
+            self._record_sandbox_path(chosen)
             self._inspector_tab.refresh()
             self._notify("Sandbox Saved", f"Remembered {Path(chosen).name}.", "success")
 
@@ -297,6 +284,7 @@ class OdysseyWorkbenchGUI:
         self._theme_key = theme_key
         pal = self._palette
         self._sidebar.set_theme_label(pal.display_name)
+        self._sidebar.set_font_scale(self._font_scale)
         apply_ttk_theme(self._root, self._style, pal, self._font_scale)
         self._status_bar.apply_palette(pal)
         self._header_bar.apply_palette(pal, self._font_scale)
@@ -370,18 +358,27 @@ class OdysseyWorkbenchGUI:
             reduce_motion=self._motion.reduce_motion,
         )
 
+    def _guard_busy(self) -> bool:
+        if not self._controller.is_busy:
+            return False
+        self._notify("Busy", "Wait for the active operation to complete.", "info")
+        return True
+
     def _on_scan(self) -> None:
+        if self._guard_busy():
+            return
         target = self._get_target()
         if not target.is_dir():
             self._notify("Directory Missing", f"Sandbox not found: {target}", "warning")
             return
-        self._prefs.record_sandbox(target)
-        save_preferences(self._prefs, self._config_path)
+        self._record_sandbox_path(target)
         self._status_bar.set_progress(5, "Starting scan...")
         self._set_busy(True)
         self._controller.start_scan([target])
 
     def _on_recover(self) -> None:
+        if self._guard_busy():
+            return
         target = self._get_target()
         if not target.is_dir():
             self._notify("Directory Missing", f"Sandbox not found: {target}", "warning")
@@ -395,8 +392,9 @@ class OdysseyWorkbenchGUI:
         self._controller.start_recovery(target, quarantine_threats=True)
 
     def _on_run_sim(self, config: SimulationConfig, init_sandbox: bool) -> None:
-        self._prefs.record_sandbox(config.target_dir)
-        save_preferences(self._prefs, self._config_path)
+        if self._guard_busy():
+            return
+        self._record_sandbox_path(config.target_dir)
         self._status_bar.set_progress(5, "Starting simulation...")
         self._set_busy(True)
         self._controller.start_simulation(config, init_sandbox=init_sandbox)
@@ -439,6 +437,7 @@ class OdysseyWorkbenchGUI:
                 )
             elif event.kind == "recovery_complete":
                 rec: RecoveryReport = event.payload
+                self._scanner_tab.clear_results()
                 self._quarantine_tab.refresh()
                 self._inspector_tab.refresh()
                 self._notify(
@@ -475,12 +474,17 @@ class OdysseyWorkbenchGUI:
                 self._notify("Operation Error", str(event.payload), "error")
             elif event.kind == "idle":
                 self._set_busy(False)
-        self._root.after(50, self._poll_events)
+        self._poll_after_id = self._root.after(50, self._poll_events)
 
     def _on_close(self) -> None:
+        if self._poll_after_id is not None:
+            with contextlib.suppress(tk.TclError):
+                self._root.after_cancel(self._poll_after_id)
+            self._poll_after_id = None
+        self._status_bar.set_active(False)
         self._popup_registry.dismiss_all()
         self._toasts.dismiss_all()
-        self._controller.stop_watch()
+        self._controller.shutdown()
         self._motion.cancel_all()
         self._root.destroy()
 

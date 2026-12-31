@@ -46,6 +46,7 @@ class CipherLabView(QWidget):
         *,
         palette: ThemePalette,
         on_notify: Callable[[str, str, str], None],
+        reduce_motion: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -151,13 +152,13 @@ class CipherLabView(QWidget):
         cc_box.addLayout(meta_row)
 
         self._chart = FrequencyChartWidget(palette)
+        self._chart.reduce_motion = reduce_motion
         cc_box.addWidget(self._chart)
         root.addWidget(chart_card)
 
         self._sync_fields()
         self.apply_palette(palette)
         self._encrypt()
-        self._auto_detect()
 
     @property
     def chart(self) -> FrequencyChartWidget:
@@ -217,10 +218,12 @@ class CipherLabView(QWidget):
             self._detect_chip.setText("Heuristic Detector: Plaintext English or unknown cipher")
 
     def _encrypt(self) -> None:
+        active = self._active_cipher()
         try:
+            shift = int(self._shift_edit.text().strip() or "13") if active == "caesar" else 13
             cipher = create_cipher(
-                self._active_cipher(),
-                shift=int(self._shift_edit.text().strip() or "13"),
+                active,
+                shift=shift,
                 key=self._key_edit.text().strip() or DEFAULT_SUBSTITUTION_KEYWORD,
             )
         except ValueError as exc:
@@ -231,10 +234,12 @@ class CipherLabView(QWidget):
         self._refresh_stats(enc, auto_detect=True)
 
     def _decrypt(self) -> None:
+        active = self._active_cipher()
         try:
+            shift = int(self._shift_edit.text().strip() or "13") if active == "caesar" else 13
             cipher = create_cipher(
-                self._active_cipher(),
-                shift=int(self._shift_edit.text().strip() or "13"),
+                active,
+                shift=shift,
                 key=self._key_edit.text().strip() or DEFAULT_SUBSTITUTION_KEYWORD,
             )
         except ValueError as exc:

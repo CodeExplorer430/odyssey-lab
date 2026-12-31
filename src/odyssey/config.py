@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,8 @@ _VALID_MODES: frozenset[str] = frozenset(m.value for m in SimulationMode)
 def default_config_path() -> Path:
     """Return the OS-native user configuration file path."""
     if sys.platform.startswith("win"):
-        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+        appdata = os.environ.get("APPDATA")
+        base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
         return base / "OdysseySecurityLab" / "settings.json"
     if sys.platform == "darwin":
         return (
@@ -56,6 +58,27 @@ class UserPreferences:
         self.preferred_sandbox_dir = normalized
         deduped = [p for p in self.recent_sandbox_dirs if p != normalized]
         self.recent_sandbox_dirs = [normalized, *deduped][:MAX_RECENT_SANDBOXES]
+
+    def apply_overrides(
+        self,
+        *,
+        initial_target: Path | None = None,
+        quarantine_dir: Path | None = None,
+        initial_theme: str | None = None,
+        reduce_motion: bool | None = None,
+        font_scale: float | None = None,
+    ) -> None:
+        """Apply optional CLI/launch overrides onto loaded preferences."""
+        if initial_target is not None:
+            self.record_sandbox(initial_target)
+        if quarantine_dir is not None:
+            self.quarantine_dir = str(quarantine_dir)
+        if initial_theme is not None and initial_theme in THEME_ORDER:
+            self.theme = initial_theme
+        if reduce_motion is not None:
+            self.reduce_motion = reduce_motion
+        if font_scale is not None:
+            self.font_scale = round(max(0.9, min(1.4, font_scale)), 2)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize preferences to a JSON-safe dictionary."""
@@ -119,7 +142,15 @@ def save_preferences(prefs: UserPreferences, config_path: Path | None = None) ->
     """Persist user preferences atomically to disk in UTF-8 JSON format."""
     target = config_path or default_config_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(prefs.to_dict(), indent=2), encoding="utf-8")
-    os.replace(tmp_path, target)
+    payload = json.dumps(prefs.to_dict(), indent=2)
+    fd, tmp_name = tempfile.mkstemp(prefix=".settings_", suffix=".tmp", dir=str(target.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        os.replace(tmp_path, target)
+    except BaseException:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
     return target

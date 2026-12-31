@@ -132,3 +132,140 @@ def test_scanner_skips_content_scan_for_oversized_files(
     report = AntivirusScanner(quarantine_dir=tmp_path / "q").scan([tmp_path])
     assert report.files_scanned == 1
     assert report.threats_detected == 0
+
+
+def test_remediator_blocks_forbidden_roots_and_preserves_partial_tamper_snapshot(
+    sandbox_dir: Path, tmp_path: Path
+) -> None:
+    remediator = AntivirusRemediator(quarantine=QuarantineManager(tmp_path / "q"))
+
+    # Forbidden home/root directories must be rejected before any filesystem mutation
+    home_rep = remediator.recover(Path.home())
+    assert home_rep.errors and "dangerous sandbox root" in home_rep.errors[0]
+    root_rep = remediator.recover(Path("/"))
+    assert root_rep.errors and "dangerous sandbox root" in root_rep.errors[0]
+
+    # Partial snapshot tampering must preserve snapshot and report an integrity error
+    from odyssey.safety.sandbox import SnapshotManager
+
+    guard = SandboxGuard(sandbox_dir)
+    manager = SnapshotManager(guard)
+    f1 = sandbox_dir / "notes.txt"
+    f2 = sandbox_dir / "extra.txt"
+    f2.write_text("Second original file", encoding="utf-8")
+    manager.create_snapshot("run_tamper_01", [f1, f2])
+
+    tampered_backup = manager.base_dir / "run_tamper_01" / "files" / "extra.txt"
+    tampered_backup.write_text("CORRUPTED BACKUP", encoding="utf-8")
+
+    rep = remediator.recover(sandbox_dir, remove_artifacts=False)
+    assert rep.snapshot_files_restored == 1
+    assert rep.verified_hashes == 1
+    assert any("integrity mismatch" in err for err in rep.errors)
+    assert (manager.base_dir / "run_tamper_01").is_dir()
+
+
+def test_remediator_hardening_docx_orphan_stem_collision_and_in_place_disinfect(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "rec_box"
+    target.mkdir()
+    remediator = AntivirusRemediator(quarantine=QuarantineManager(tmp_path / "q"))
+
+    # 1. Corrupt encrypted DOCX must record error, preserve encrypted file, and not abort recovery
+    corrupt_docx = target / "broken_ODYSSEY_ENCRYPTED.docx"
+    corrupt_docx.write_bytes(b"NOT_A_VALID_DOCX_ZIP")
+
+    # 2. Same-stem binary encrypted copies (.pdf & .xlsx) must recover without clobbering
+    cipher = ROT13Cipher()
+    for ext, plain in ((".pdf", "    Indented PDF content"), (".xlsx", "Sheet cell value")):
+        enc_file = target / f"report_{ext.lstrip('.')}_ODYSSEY_ENCRYPTED.txt"
+        enc_file.write_text(
+            f"=== ENCRYPTED {ext.upper()} CONTENT ===\n"
+            f"Original File: report{ext}\n"
+            "Encryption: ROT13\n"
+            f"{'=' * 50}\n"
+            f"{cipher.encrypt(plain)}\n\n"
+            "<!-- ODYSSEY_LAB_V3_NTC -->\n",
+            encoding="utf-8",
+        )
+
+    # 3. In-place infected file with legacy "Virus Code Injection" & "Script Infection" markers
+    infected_py = target / "script.py"
+    infected_py.write_text(
+        "# Virus Code Injection\n# Script Infection\nprint('clean')\n", encoding="utf-8"
+    )
+
+    # 4. Lingering locked file unlocked cleanly
+    locked = target / "ODYSSEY_LOCKED_doc.txt"
+    locked.write_text("locked content", encoding="utf-8")
+
+    rep = remediator.recover(target)
+    assert corrupt_docx.exists()  # Preserved because DOCX recovery failed
+    assert any("DOCX" in err for err in rep.errors)
+    assert rep.files_decrypted == 2
+    assert rep.locked_files_restored == 1
+    assert rep.files_disinfected == 1
+    assert (target / "report_pdf_RECOVERED.txt").read_text(encoding="utf-8").startswith("    Ind")
+    assert "Sheet cell value" in (target / "report_xlsx_RECOVERED.txt").read_text(encoding="utf-8")
+    assert (target / "doc.txt").read_text(encoding="utf-8") == "locked content"
+    cleaned_py = infected_py.read_text(encoding="utf-8")
+    assert "Virus Code Injection" not in cleaned_py
+    assert "Script Infection" not in cleaned_py
+    assert "print('clean')" in cleaned_py
+
+
+def test_quarantine_security_guards_symlinks_vault_escape_and_corrupt_meta(tmp_path: Path) -> None:
+    import json
+    import os
+
+    qm = QuarantineManager(tmp_path / "vault")
+    qm.initialize()
+
+    # Corrupt metadata file is skipped gracefully
+    (qm.quarantine_dir / "bad.metadata.json").write_text("{invalid json", encoding="utf-8")
+    assert qm.list_records() == []
+
+    # Unknown ID raises KeyError
+    with pytest.raises(KeyError):
+        qm.purge_item("nonexistent_id")
+
+    # Vault escape in forged metadata is blocked on restore & purge
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep me safe", encoding="utf-8")
+    forged_meta = {
+        "quarantine_id": "forged_01",
+        "original_path": str(tmp_path / "dest.txt"),
+        "quarantined_path": str(outside),
+        "quarantined_at": "2026-12-31T00:00:00+00:00",
+        "reason": "forged",
+        "sha256": "0" * 64,
+        "file_size": 12,
+        "encrypted_file": False,
+    }
+    (qm.quarantine_dir / "forged_01.metadata.json").write_text(
+        json.dumps(forged_meta), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="escapes vault"):
+        qm.restore_item("forged_01", verify_hash=False)
+    with pytest.raises(ValueError, match="escapes vault"):
+        qm.purge_item("forged_01")
+    assert outside.exists()
+
+    # Restore refuses overwriting a directory
+    real_file = tmp_path / "item.txt"
+    real_file.write_text("payload", encoding="utf-8")
+    rec = qm.quarantine_file(real_file, reason="dir check")
+    dest_dir = tmp_path / "existing_dir"
+    dest_dir.mkdir()
+    with pytest.raises(ValueError, match="over directory"):
+        qm.restore_item(rec.quarantine_id, destination=dest_dir, overwrite=True)
+
+    # Quarantine refuses symlinks
+    link = tmp_path / "sym.txt"
+    try:
+        os.symlink(outside, link)
+    except OSError:
+        pytest.skip("Symlinks require elevated privileges")
+    with pytest.raises(ValueError, match="symlink"):
+        qm.quarantine_file(link, reason="symlink test")

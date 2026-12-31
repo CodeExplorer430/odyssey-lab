@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 from PySide6.QtGui import QCloseEvent, QIcon, QResizeEvent
@@ -54,22 +55,19 @@ class OdysseyQtWindow(QMainWindow):
         super().__init__()
         self._config_path = config_path
         self._prefs = load_preferences(config_path)
-        if initial_target is not None:
-            self._prefs.record_sandbox(initial_target)
-        if quarantine_dir is not None:
-            self._prefs.quarantine_dir = str(quarantine_dir)
-        if initial_theme is not None and initial_theme in THEMES:
-            self._prefs.theme = initial_theme
-        if reduce_motion is not None:
-            self._prefs.reduce_motion = reduce_motion
-        if font_scale is not None:
-            self._prefs.font_scale = round(max(0.9, min(1.4, font_scale)), 2)
+        self._prefs.apply_overrides(
+            initial_target=initial_target,
+            quarantine_dir=quarantine_dir,
+            initial_theme=initial_theme,
+            reduce_motion=reduce_motion,
+            font_scale=font_scale,
+        )
 
         self._theme_key = self._prefs.theme if self._prefs.theme in THEMES else "dark"
         self._font_scale = self._prefs.font_scale
         self._active_view = "scanner"
         self._last_finding_count = 0
-
+        self._palette_dlg: CommandPaletteDialog | None = None
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.resize(1300, 840)
         self.setMinimumSize(1000, 680)
@@ -184,8 +182,9 @@ class OdysseyQtWindow(QMainWindow):
             on_notify=self._notify,
         )
         self.simulator_view.sandbox_initialized.connect(self.top_bar.refresh_sandbox_status)
-        self.cipher_view = CipherLabView(palette=self._palette, on_notify=self._notify)
-        self.cipher_view.set_reduce_motion(self._prefs.reduce_motion)
+        self.cipher_view = CipherLabView(
+            palette=self._palette, on_notify=self._notify, reduce_motion=self._prefs.reduce_motion
+        )
         self.inspector_view = InspectorView(
             palette=self._palette, get_target=self._get_target, on_notify=self._notify
         )
@@ -198,7 +197,6 @@ class OdysseyQtWindow(QMainWindow):
             on_reset=self._reset_settings,
             config_path=self._config_path,
         )
-        self._about_view = AboutView(palette=self._palette)
         self._views = {
             "scanner": self.scanner_view,
             "quarantine": self.quarantine_view,
@@ -206,7 +204,7 @@ class OdysseyQtWindow(QMainWindow):
             "cipher_lab": self.cipher_view,
             "inspector": self.inspector_view,
             "settings": self.settings_view,
-            "about": self._about_view,
+            "about": AboutView(palette=self._palette),
         }
         for key in VIEW_ORDER:
             self._stack.addWidget(self._views[key])
@@ -225,6 +223,10 @@ class OdysseyQtWindow(QMainWindow):
         )
 
     def open_command_palette(self) -> CommandPaletteDialog:
+        if self._palette_dlg is not None:
+            with contextlib.suppress(RuntimeError):
+                self._palette_dlg.close()
+            self._palette_dlg = None
         cmds = build_workbench_commands(
             select_view=self.select_view,
             apply_theme=self._commit_theme,
@@ -237,8 +239,14 @@ class OdysseyQtWindow(QMainWindow):
         dlg = CommandPaletteDialog(
             cmds, palette=self._palette, font_scale=self._font_scale, parent=self
         )
+        dlg.destroyed.connect(lambda _o=None, d=dlg: self._clear_palette_dlg(d))
+        self._palette_dlg = dlg
         dlg.open_centered()
         return dlg
+
+    def _clear_palette_dlg(self, dlg: CommandPaletteDialog) -> None:
+        if self._palette_dlg is dlg:
+            self._palette_dlg = None
 
     def _commit_theme(self, theme_key: str) -> None:
         self.apply_theme(theme_key)
@@ -301,10 +309,15 @@ class OdysseyQtWindow(QMainWindow):
         )
         self.top_bar.set_recent_paths(paths)
 
+    def _record_sandbox_path(self, path: Path | str) -> None:
+        self._prefs.record_sandbox(path)
+        save_preferences(self._prefs, self._config_path)
+        self._refresh_recent_combo()
+        self.settings_view.sync_sandbox_dir(self._prefs.preferred_sandbox_dir)
+
     def _on_recent_selected(self, chosen: str) -> None:
         self.top_bar.set_target_text(chosen)
-        self._prefs.record_sandbox(chosen)
-        save_preferences(self._prefs, self._config_path)
+        self._record_sandbox_path(chosen)
         self.inspector_view.refresh()
         self._notify("Sandbox Selected", f"Active sandbox: {Path(chosen).name}", "info")
 
@@ -318,12 +331,21 @@ class OdysseyQtWindow(QMainWindow):
         )
         if chosen:
             self.top_bar.set_target_text(chosen)
-            self._prefs.record_sandbox(chosen)
-            save_preferences(self._prefs, self._config_path)
-            self._refresh_recent_combo()
-            self.settings_view.load_from_prefs(self._prefs)
+            self._record_sandbox_path(chosen)
             self.inspector_view.refresh()
             self._notify("Sandbox Saved", f"Remembered {Path(chosen).name}.", "success")
+
+    def _apply_motion_prefs(self) -> None:
+        rm = self._prefs.reduce_motion
+        self._stack.reduce_motion = self.sidebar.reduce_motion = self.scanner_view.reduce_motion = (
+            rm
+        )
+        self.cipher_view.set_reduce_motion(rm)
+        self.settings_view.set_reduce_motion(rm)
+        self.toasts.enabled, self.toasts.reduce_motion = self._prefs.notifications_enabled, rm
+        self._status_bar.set_spinning(
+            self._worker.is_busy or self._worker.is_watching, reduce_motion=rm
+        )
 
     def _save_settings(self, updated: UserPreferences, *, notify: bool = True) -> None:
         updated.recent_sandbox_dirs = list(self._prefs.recent_sandbox_dirs)
@@ -331,24 +353,12 @@ class OdysseyQtWindow(QMainWindow):
         updated.record_sandbox(updated.preferred_sandbox_dir)
         self._prefs = updated
         save_preferences(self._prefs, self._config_path)
-
         self.top_bar.set_target_text(self._prefs.preferred_sandbox_dir)
         self._refresh_recent_combo()
-        rm = self._prefs.reduce_motion
-        self._stack.reduce_motion = rm
-        self.sidebar.reduce_motion = rm
-        self.scanner_view.reduce_motion = rm
-        self.cipher_view.set_reduce_motion(rm)
-        self.settings_view.set_reduce_motion(rm)
-        self.toasts.enabled = self._prefs.notifications_enabled
-        self.toasts.reduce_motion = rm
-        self._status_bar.set_spinning(
-            self._worker.is_busy or self._worker.is_watching, reduce_motion=rm
-        )
+        self._apply_motion_prefs()
         self._font_scale = self._prefs.font_scale
         self.sidebar.set_font_scale(self._font_scale)
         self.apply_theme(self._prefs.theme)
-
         self._worker.set_quarantine_dir(Path(self._prefs.quarantine_dir))
         self.quarantine_view.set_quarantine(self._worker.quarantine)
         self.scanner_view.set_default_view_mode(self._prefs.report_view_mode)
@@ -372,16 +382,25 @@ class OdysseyQtWindow(QMainWindow):
         self.toasts.show_toast(title, message, level=level)
         self._status_bar.set_status(f"{title}: {message}")
 
+    def _guard_busy(self) -> bool:
+        if not self._worker.is_busy:
+            return False
+        self._notify("Busy", "Wait for the active operation to complete.", "info")
+        return True
+
     def _on_scan(self) -> None:
+        if self._guard_busy():
+            return
         target = self._get_target()
         if not target.is_dir():
             self._notify("Directory Missing", f"Sandbox not found: {target}", "warning")
             return
-        self._prefs.record_sandbox(target)
-        save_preferences(self._prefs, self._config_path)
+        self._record_sandbox_path(target)
         self._worker.start_scan([target])
 
     def _on_recover(self) -> None:
+        if self._guard_busy():
+            return
         target = self._get_target()
         if not target.is_dir():
             self._notify("Directory Missing", f"Sandbox not found: {target}", "warning")
@@ -394,8 +413,9 @@ class OdysseyQtWindow(QMainWindow):
         self._worker.start_recovery(target, quarantine_threats=True)
 
     def _on_run_sim(self, config: SimulationConfig, init_sandbox: bool) -> None:
-        self._prefs.record_sandbox(config.target_dir)
-        save_preferences(self._prefs, self._config_path)
+        if self._guard_busy():
+            return
+        self._record_sandbox_path(config.target_dir)
         self._worker.start_simulation(config, init_sandbox=init_sandbox)
 
     def _on_toggle_watch(self) -> None:
@@ -438,28 +458,28 @@ class OdysseyQtWindow(QMainWindow):
         self.quarantine_view.refresh()
         self.top_bar.refresh_sandbox_status()
         self.inspector_view.refresh()
-        msg = (
-            f"Restored {rec.snapshot_files_restored} snapshot(s), "
-            f"quarantined {rec.files_quarantined} threat(s)."
+        snap = rec.snapshot_files_restored
+        quar = rec.files_quarantined
+        self._notify(
+            "Recovery Complete", f"Restored {snap} snapshot(s), quarantined {quar}.", "success"
         )
-        self._notify("Recovery Complete", msg, "success")
 
     def _on_sim_done(self, sim_rep: SimulationReport) -> None:
         self.simulator_view.display_report(sim_rep)
         self.top_bar.refresh_sandbox_status()
         self.inspector_view.refresh()
-        msg = (
-            f"Created {sim_rep.files_encrypted} encrypted artifact(s) "
-            f"({sim_rep.cipher_name.upper()})."
+        cnt = sim_rep.files_encrypted
+        self._notify(
+            "Simulation Complete",
+            f"Created {cnt} encrypted artifact(s) ({sim_rep.cipher_name.upper()}).",
+            "success",
         )
-        self._notify("Simulation Complete", msg, "success")
 
     def _on_watch_event(self, event: WatchEvent) -> None:
         self.scanner_view.append_watch_event(event)
         if event.threats_found > 0:
-            self._notify(
-                "Threat Detected", f"{Path(event.file_path).name}: {event.summary}", "warning"
-            )
+            name = Path(event.file_path).name
+            self._notify("Threat Detected", f"{name}: {event.summary}", "warning")
 
     def _on_watch_stopped(self) -> None:
         self.scanner_view.set_watching(False)
@@ -473,5 +493,7 @@ class OdysseyQtWindow(QMainWindow):
             self.toasts.reposition()
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        self._status_bar.set_spinning(False)
+        self._worker.blockSignals(True)
         self._worker.shutdown()
         super().closeEvent(event)

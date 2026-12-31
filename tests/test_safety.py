@@ -103,3 +103,71 @@ def test_cross_platform_vm_detection_mocks() -> None:
         status = detect_virtual_environment()
         assert status.os_name == "Linux"
         assert status.is_virtualized is True
+
+
+def test_sandbox_guard_subtrees_self_check_symlink_loop_and_snapshot_bounds(tmp_path: Path) -> None:
+    import json
+
+    forbidden_sub = (
+        Path("C:\\Windows\\odyssey_sub") if os.name == "nt" else Path("/etc/odyssey_sub")
+    )
+    with pytest.raises(SandboxSecurityError, match="dangerous sandbox root"):
+        SandboxGuard.initialize(forbidden_sub)
+
+    sandbox = tmp_path / "loop_box"
+    guard = SandboxGuard.initialize(sandbox)
+    # Self-check of sandbox root must succeed cleanly (including macOS /tmp -> /private/tmp)
+    assert guard.assert_confined(sandbox) == guard.root
+
+    # SnapshotManager rejects path-traversal run_ids and empty sha256 manifest tampering
+    sample = sandbox / "data.txt"
+    sample.write_text("clean", encoding="utf-8")
+    manager = SnapshotManager(guard)
+    with pytest.raises(SandboxSecurityError, match="Invalid snapshot run_id"):
+        manager.create_snapshot("../escape", [sample])
+
+    manifest_path = manager.create_snapshot("run_valid", [sample])
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["files"][0]["sha256"] = ""
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    restored, verified = manager.restore_snapshot("run_valid")
+    assert restored == 0 and verified == 0
+
+    # Internal symlink loop pointing back to sandbox root must be rejected
+    loop_link = sandbox / "loop"
+    try:
+        os.symlink(guard.root, loop_link)
+    except OSError:
+        pytest.skip("Symlinks require elevated privileges")
+    with pytest.raises(SandboxSecurityError, match="symlink"):
+        guard.assert_confined(loop_link / "data.txt")
+
+
+def test_consent_handles_eof_and_none_stdin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from odyssey.models import SimulationMode
+    from odyssey.safety.consent import request_educational_consent
+
+    monkeypatch.setattr("sys.stdin", None)
+    assert (
+        request_educational_consent(
+            target_dir=tmp_path,
+            mode=SimulationMode.NON_DESTRUCTIVE,
+            cipher_name="rot13",
+            prefer_gui=False,
+        )
+        is False
+    )
+
+    monkeypatch.setattr("sys.stdin", object())
+    monkeypatch.setattr("builtins.input", lambda _prompt: "CONSENT")
+    assert (
+        request_educational_consent(
+            target_dir=tmp_path,
+            mode=SimulationMode.NON_DESTRUCTIVE,
+            cipher_name="rot13",
+            prefer_gui=False,
+        )
+        is True
+    )

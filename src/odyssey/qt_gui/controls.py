@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 
 from PySide6.QtCore import (
@@ -147,6 +148,7 @@ class ToggleSwitch(QCheckBox):
         self.reduce_motion = reduce_motion
         self._offset = 0.0
         self._anim: QVariantAnimation | None = None
+        self._suppress_anim = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(26)
         self.toggled.connect(self._on_toggled)
@@ -156,26 +158,43 @@ class ToggleSwitch(QCheckBox):
         self.update()
 
     def setChecked(self, checked: bool) -> None:
-        super().setChecked(checked)
+        if self._anim is not None:
+            with contextlib.suppress(RuntimeError):
+                self._anim.stop()
+            self._anim = None
+        self._suppress_anim = True
+        try:
+            super().setChecked(checked)
+        finally:
+            self._suppress_anim = False
         self._offset = 1.0 if checked else 0.0
         self.update()
 
+    def _clear_anim(self, anim: QVariantAnimation) -> None:
+        if self._anim is anim:
+            self._anim = None
+
     def _on_toggled(self, checked: bool) -> None:
+        if self._suppress_anim:
+            return
         target = 1.0 if checked else 0.0
         if self.reduce_motion:
             self._offset = target
             self.update()
             return
         if self._anim is not None:
-            self._anim.stop()
+            with contextlib.suppress(RuntimeError):
+                self._anim.stop()
+            self._anim = None
         anim = QVariantAnimation(self)
         anim.setDuration(150)
         anim.setStartValue(self._offset)
         anim.setEndValue(target)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.valueChanged.connect(self._set_offset)
-        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+        anim.finished.connect(lambda a=anim: self._clear_anim(a))
         self._anim = anim
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
     def _set_offset(self, val: object) -> None:
         self._offset = float(val) if isinstance(val, (int, float)) else 0.0

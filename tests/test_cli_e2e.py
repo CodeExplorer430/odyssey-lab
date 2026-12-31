@@ -175,3 +175,42 @@ def test_cli_report_exports_and_watch_subcommand(tmp_path: Path) -> None:
         )
         == 0
     )
+
+
+def test_cli_safety_exit_codes_init_order_and_quarantine_subcommand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from odyssey.cli.av_cli import build_parser as av_parser
+    from odyssey.cli.sim_cli import build_parser as sim_parser
+    from odyssey.models import EnvironmentStatus
+
+    # --version exposed on sim_cli and av_cli
+    for parser_fn in (sim_parser, av_parser):
+        with pytest.raises(SystemExit) as exc_info:
+            parser_fn().parse_args(["--version"])
+        assert exc_info.value.code == 0
+
+    # --init-sandbox must NOT create folder or marker when non-VM gate blocks execution
+    monkeypatch.setattr(
+        "odyssey.cli.sim_cli.detect_virtual_environment",
+        lambda: EnvironmentStatus(os_name="Linux", platform_summary="test", is_virtualized=False),
+    )
+    blocked_dir = tmp_path / "should_not_exist"
+    rc = sim_main(
+        [
+            "--target",
+            str(blocked_dir),
+            "--init-sandbox",
+            "--no-gui",
+            "--yes-sandbox-consent",
+        ]
+    )
+    assert rc == 2
+    assert not blocked_dir.exists()
+
+    # quarantine subcommands accept --quarantine-dir after subcommand and handle errors
+    qdir = tmp_path / "cli_q"
+    assert av_main(["quarantine", "list", "--quarantine-dir", str(qdir), "--json"]) == 0
+    assert av_main(["quarantine", "purge", "--quarantine-dir", str(qdir)]) == 2
+    assert av_main(["quarantine", "purge", "missing_id", "--quarantine-dir", str(qdir)]) == 1
+    assert av_main(["recover", "--target", str(Path.home()), "--yes"]) == 1

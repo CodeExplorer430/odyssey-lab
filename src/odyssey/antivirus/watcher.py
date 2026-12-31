@@ -72,8 +72,8 @@ class SandboxWatcher:
                 d
                 for d in sorted(dirnames)
                 if d != SNAPSHOT_DIR_NAME
-                and (current / d).resolve() != self._quarantine_dir
                 and not (current / d).is_symlink()
+                and (current / d).resolve() != self._quarantine_dir
             ]
             for name in sorted(filenames):
                 if name == SANDBOX_MARKER_FILE:

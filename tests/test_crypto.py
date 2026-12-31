@@ -142,3 +142,34 @@ def test_index_of_coincidence_frequencies_and_vigenere_detection() -> None:
     sub_res = detect_cipher(sub_ct)
     assert sub_res.detected is True
     assert sub_res.cipher_name == "substitution"
+
+
+def test_detector_handles_pdf_ligatures_short_vigenere_and_surrogates() -> None:
+    # PDF ligatures ('ﬁ', 'ﬂ', 'ﬀ') and German 'ß' must never raise KeyError
+    ligature_text = "Official ﬁle ﬂow ﬀ ﬃ ﬄ straße analysis for Odyssey Security Lab"
+    freqs = compute_letter_frequencies(ligature_text)
+    assert len(freqs) == 26
+    assert abs(sum(freqs.values()) - 1.0) < 1e-6
+    assert compute_index_of_coincidence(ligature_text) > 0.0
+
+    # estimate_vigenere_key_length with max_length < 2 must return (0, 0.0) cleanly
+    assert estimate_vigenere_key_length(ligature_text * 5, max_length=1) == (0, 0.0)
+
+    # 2-letter Vigenere ciphertext must classify as vigenere (not shadowed by substitution)
+    passage = (
+        "Sing to me of the man, Muse, the man of twists and turns driven time and again "
+        "off course once he had plundered the hallowed heights of Troy. "
+        "Information assurance teaches defenders how layered detection controls protect "
+        "critical institutional documents against unauthorized modification and tampering. "
+        "Statistical frequency analysis and Friedman index of coincidence reveal structural "
+        "weaknesses in classical monoalphabetic and polyalphabetic classroom encryption."
+    )
+    vig2 = VigenereCipher(key="OK").encrypt(passage)
+    res2 = detect_cipher(vig2)
+    assert res2.detected is True
+    assert res2.cipher_name == "vigenere"
+    assert res2.suggested_params.get("estimated_key_length") == 2
+
+    # Baconian must reject UTF-16 surrogate codepoints safely
+    surrogate_escape = "~d800"
+    assert BaconianCipher().decrypt(surrogate_escape) == surrogate_escape

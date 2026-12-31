@@ -88,6 +88,8 @@ class SandboxGuard:
         if not resolved.exists() or not resolved.is_dir():
             raise SandboxSecurityError(f"Sandbox directory does not exist: {resolved}")
         marker = resolved / SANDBOX_MARKER_FILE
+        if marker.is_symlink():
+            raise SandboxSecurityError(f"Sandbox marker must not be a symlink: {marker}")
         if require_marker and not marker.is_file():
             raise SandboxSecurityError(
                 f"Directory '{resolved}' is not marked as an Odyssey sandbox "
@@ -110,6 +112,8 @@ class SandboxGuard:
             raise SandboxSecurityError(f"Refusing dangerous sandbox root: {resolved}")
         resolved.mkdir(parents=True, exist_ok=True)
         marker = resolved / SANDBOX_MARKER_FILE
+        if marker.is_symlink():
+            raise SandboxSecurityError(f"Sandbox marker must not be a symlink: {marker}")
         if not marker.exists():
             payload = {
                 "application": APP_NAME,
@@ -124,23 +128,30 @@ class SandboxGuard:
         """Verify target_path lies strictly inside sandbox root with no symlinks."""
         candidate = target_path if target_path.is_absolute() else self._root / target_path
 
-        # Check every existing segment strictly inside sandbox root for symlinks
         if candidate.is_symlink():
             raise SandboxSecurityError(f"Refusing symlink inside sandbox: {candidate}")
-        for parent in candidate.parents:
-            try:
-                if parent.resolve() == self._root:
-                    break
-            except OSError:
-                break
-            if parent.is_symlink():
-                raise SandboxSecurityError(f"Refusing symlink parent path: {parent}")
 
         resolved = candidate.resolve()
         if not resolved.is_relative_to(self._root):
             raise SandboxSecurityError(
                 f"Path escapes sandbox boundary: {resolved} is outside {self._root}"
             )
+        if resolved == self._root:
+            return resolved
+
+        # Check every parent segment inside sandbox root for symlinks (stops above root)
+        for parent in candidate.parents:
+            try:
+                parent_resolved = parent.resolve()
+            except OSError:
+                break
+            if not parent_resolved.is_relative_to(self._root):
+                break
+            if parent.is_symlink():
+                raise SandboxSecurityError(f"Refusing symlink parent path: {parent}")
+            if parent_resolved == self._root:
+                break
+
         return resolved
 
 
@@ -156,9 +167,19 @@ class SnapshotManager:
         """Directory holding snapshot bundles inside the sandbox."""
         return self._base_dir
 
+    def _resolve_snapshot_dir(self, run_id: str) -> Path:
+        """Validate run_id stays directly inside the snapshot directory."""
+        if not run_id or run_id in {".", ".."} or "/" in run_id or "\\" in run_id:
+            raise SandboxSecurityError(f"Invalid snapshot run_id: {run_id!r}")
+        base_resolved = self._guard.assert_confined(self._base_dir)
+        snap_dir = self._guard.assert_confined(self._base_dir / run_id)
+        if snap_dir.parent != base_resolved:
+            raise SandboxSecurityError(f"Snapshot directory escapes base: {snap_dir}")
+        return snap_dir
+
     def create_snapshot(self, run_id: str, files: list[Path]) -> Path:
         """Copy all target files verbatim with SHA-256 digests before mutation."""
-        snap_dir = self._guard.assert_confined(self._base_dir / run_id)
+        snap_dir = self._resolve_snapshot_dir(run_id)
         files_dir = snap_dir / "files"
         files_dir.mkdir(parents=True, exist_ok=True)
 
@@ -191,13 +212,26 @@ class SnapshotManager:
 
     def list_snapshots(self) -> list[str]:
         """List available snapshot run IDs ordered oldest to newest."""
-        if not self._base_dir.is_dir():
+        if self._base_dir.is_symlink() or not self._base_dir.is_dir():
             return []
         run_ids: list[str] = []
         for child in sorted(self._base_dir.iterdir()):
-            if child.is_dir() and (child / SNAPSHOT_MANIFEST_FILE).is_file():
+            if child.is_symlink() or not child.is_dir():
+                continue
+            manifest_file = child / SNAPSHOT_MANIFEST_FILE
+            if not manifest_file.is_symlink() and manifest_file.is_file():
                 run_ids.append(child.name)
         return run_ids
+
+    def snapshot_entry_count(self, run_id: str) -> int:
+        """Return total number of files recorded in the given snapshot manifest."""
+        snap_dir = self._resolve_snapshot_dir(run_id)
+        manifest_path = snap_dir / SNAPSHOT_MANIFEST_FILE
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            return 0
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        files = manifest.get("files", [])
+        return len(files) if isinstance(files, list) else 0
 
     def restore_snapshot(self, run_id: str | None = None) -> tuple[int, int]:
         """Restore files from a snapshot and verify SHA-256 digests.
@@ -209,9 +243,9 @@ class SnapshotManager:
         if not snapshots:
             return 0, 0
         chosen = run_id if run_id is not None else snapshots[-1]
-        snap_dir = self._guard.assert_confined(self._base_dir / chosen)
+        snap_dir = self._resolve_snapshot_dir(chosen)
         manifest_path = snap_dir / SNAPSHOT_MANIFEST_FILE
-        if not manifest_path.is_file():
+        if manifest_path.is_symlink() or not manifest_path.is_file():
             return 0, 0
 
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -220,6 +254,8 @@ class SnapshotManager:
         verified = 0
 
         for entry in manifest.get("files", []):
+            if not isinstance(entry, dict) or "relative_path" not in entry:
+                continue
             rel = Path(entry["relative_path"])
             if rel.is_absolute() or ".." in rel.parts:
                 raise SandboxSecurityError(f"Unsafe snapshot relative_path: {rel}")
@@ -228,13 +264,16 @@ class SnapshotManager:
             if not backup_file.is_file():
                 continue
             expected_sha = entry.get("sha256")
-            if expected_sha and calculate_sha256(backup_file) != expected_sha:
+            if not isinstance(expected_sha, str) or not expected_sha.strip():
+                # Refuse to restore entries lacking an integrity digest
+                continue
+            if calculate_sha256(backup_file) != expected_sha:
                 # Refuse to overwrite user files with a tampered snapshot backup
                 continue
             target_file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(backup_file, target_file)
             restored += 1
-            if not expected_sha or calculate_sha256(target_file) == expected_sha:
+            if calculate_sha256(target_file) == expected_sha:
                 verified += 1
 
         return restored, verified

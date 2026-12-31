@@ -52,5 +52,5 @@ Show on screen:
 
 ## Segment 5 — Cross-Platform Quality & Ethical Closing (8:30 – 9:30)
 
-- Mention automated verification (`uv run python scripts/verify.py`) and 3-OS CI across Windows, macOS, and Linux.
+- Mention automated verification (`uv run --no-sync python scripts/verify.py`) and 3-OS CI across Windows, macOS, and Linux.
 - Conclude with ethical reflection: academic sandboxing, responsible disclosure, and respect for RA 10175.

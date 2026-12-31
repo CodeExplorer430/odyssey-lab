@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import sys
@@ -64,9 +65,10 @@ class EventLogger:
         line = f"[{timestamp}] [{category}] {message}"
         with self._lock:
             if self._log_file is not None:
-                self._log_file.parent.mkdir(parents=True, exist_ok=True)
-                with self._log_file.open("a", encoding="utf-8") as handle:
-                    handle.write(f"{line}\n")
+                with contextlib.suppress(OSError):
+                    self._log_file.parent.mkdir(parents=True, exist_ok=True)
+                    with self._log_file.open("a", encoding="utf-8") as handle:
+                        handle.write(f"{line}\n")
             observers = list(self._observers)
 
         level = logging.ERROR if category == "ERROR" else logging.INFO
@@ -75,4 +77,7 @@ class EventLogger:
         self._logger.log(level, "%s", message)
 
         for observer in observers:
-            observer(category, message)
+            try:
+                observer(category, message)
+            except Exception:
+                self._logger.debug("Log observer raised an error", exc_info=True)

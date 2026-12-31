@@ -338,6 +338,15 @@ def build_qss(palette: ThemePalette, font_scale: float = 1.0) -> str:
         border-color: {p.accent};
         font-weight: 700;
     }}
+    QPushButton#NavBtn:focus, QPushButton#SidebarToggle:focus, QPushButton#CompactBtn:focus,
+    QPushButton#Ghost:focus, QPushButton#Danger:focus, QPushButton#WatchActive:focus,
+    QPushButton[chip="true"]:focus, QPushButton[segment="true"]:focus {{
+        border: 2px solid {p.accent};
+    }}
+    QPushButton#Primary:focus, QPushButton[chip="true"][active="true"]:focus,
+    QPushButton[segment="true"][active="true"]:focus {{
+        border: 2px solid {p.text};
+    }}
 
     QLineEdit, QPlainTextEdit, QTextEdit {{
         background-color: {p.input_bg};

@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import html
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,6 +13,7 @@ OUTPUT_PDF = ROOT / "docs" / "Odyssey-Security-Lab-Project-Report.pdf"
 
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
+from _pdf_utils import encode_png_data_uri, render_html_to_pdf  # noqa: E402
 from _report_diagrams import architecture_svg, workflow_svg  # noqa: E402
 from odyssey.constants import APP_NAME, APP_VERSION, COURSE_NAME, INSTITUTION  # noqa: E402
 
@@ -126,18 +123,13 @@ _REPORT_CSS = """
 """
 
 
-def _b64_png(filename: str) -> str:
-    data = base64.b64encode((ASSETS_DIR / filename).read_bytes()).decode("ascii")
-    return f"data:image/png;base64,{data}"
-
-
 def build_report_html() -> str:
     """Compile the complete styled HTML5 academic project report."""
     logo_svg = LOGO_SVG_PATH.read_text(encoding="utf-8")
-    shot_dark = _b64_png("gui_dark_preview.png")
-    shot_cipher = _b64_png("gui_cipher_lab_preview.png")
-    shot_settings = _b64_png("gui_settings_preview.png")
-    shot_light = _b64_png("gui_light_preview.png")
+    shot_dark = encode_png_data_uri(ASSETS_DIR, "gui_dark_preview.png")
+    shot_cipher = encode_png_data_uri(ASSETS_DIR, "gui_cipher_lab_preview.png")
+    shot_settings = encode_png_data_uri(ASSETS_DIR, "gui_settings_preview.png")
+    shot_light = encode_png_data_uri(ASSETS_DIR, "gui_light_preview.png")
     esc = html.escape
     arch = architecture_svg()
     flow = workflow_svg()
@@ -188,7 +180,7 @@ def build_report_html() -> str:
         <td>Non-destructive virus behaviors (duplication, popups, temp lock, logging)</td>
         <td><code>OdysseySimulator</code> creates disjoint encrypted &amp; marker copies, bounded
           popup previews, <code>finally</code>-guaranteed temporary locks, and structured logs.</td>
-        <td>59 tests passing</td>
+        <td>72 tests passing</td>
       </tr>
       <tr>
         <td>Classical cryptology (Caesar, Baconian, Substitution, Atbash)</td>
@@ -321,8 +313,8 @@ def build_report_html() -> str:
     <li><strong>Deterministic Verification Gate (<code>scripts/verify.py</code>):</strong> Enforces
       <code>&le;500</code> physical lines per module, bundled assets, Markdown link integrity,
       <code>ruff format</code>, <code>ruff check</code>, <code>mypy --strict</code> (0 errors,
-      0 <code># type: ignore</code> across 90 files), and <code>pytest -W error</code>.</li>
-    <li><strong>Automated Test Suite (59/59 passing):</strong> Covers all 5 ciphers, Substitution
+      0 <code># type: ignore</code> across 91 files), and <code>pytest -W error</code>.</li>
+    <li><strong>Automated Test Suite (72/72 passing):</strong> Covers all 5 ciphers, Substitution
       &amp; Vigen&egrave;re cryptanalysis, <code>SandboxGuard</code> escape/symlink rejection,
       5 MiB file &amp; OpenDocument ZIP-bomb size caps, SHA-256 snapshot/quarantine tamper checks,
       legacy v2.2 regression recovery, 12 CLI E2E flows, and headless Qt 6 UI suites.</li>
@@ -362,42 +354,14 @@ def build_report_html() -> str:
 """
 
 
-def _find_browser() -> str | None:
-    for candidate in ("google-chrome", "chromium", "chromium-browser"):
-        found = shutil.which(candidate)
-        if found:
-            return found
-    return None
-
-
 def main() -> int:
     """Render docs/Odyssey-Security-Lab-Project-Report.pdf."""
-    browser = _find_browser()
-    if browser is None:
-        print("Error: google-chrome or chromium is required to render the PDF.", file=sys.stderr)
-        return 1
-
-    html_content = build_report_html()
-    OUTPUT_PDF.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as td:
-        html_path = Path(td) / "project_report.html"
-        html_path.write_text(html_content, encoding="utf-8")
-        cmd = [
-            browser,
-            "--headless",
-            "--disable-gpu",
-            "--no-pdf-header-footer",
-            f"--print-to-pdf={OUTPUT_PDF}",
-            html_path.as_uri(),
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if result.returncode != 0 or not OUTPUT_PDF.is_file():
-            print(result.stderr, file=sys.stderr)
-            return 1
-
-    size_kb = OUTPUT_PDF.stat().st_size / 1024.0
-    print(f"Generated {OUTPUT_PDF.relative_to(ROOT)} ({size_kb:.1f} KiB)")
-    return 0
+    return render_html_to_pdf(
+        build_report_html(),
+        output_pdf=OUTPUT_PDF,
+        temp_filename="project_report.html",
+        repo_root=ROOT,
+    )
 
 
 if __name__ == "__main__":

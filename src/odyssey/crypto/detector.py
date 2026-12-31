@@ -75,9 +75,14 @@ _BACONIAN_TOKEN_RE = re.compile(r"^(?:[AB]{5}|[ab]{5}|~[0-9a-fA-F]+)$")
 _WORD_RE = re.compile(r"[a-z]{3,}")
 
 
+def _extract_ascii_letters(text: str) -> list[str]:
+    """Return uppercase ASCII A..Z letters only (avoids multi-char ligatures like 'ß'/'ﬁ')."""
+    return [ch.upper() for ch in text if ch.isascii() and ch.isalpha()]
+
+
 def compute_letter_frequencies(text: str) -> dict[str, float]:
     """Return normalized A..Z frequency distribution (0.0..1.0) for text."""
-    letters = [ch.upper() for ch in text if "A" <= ch.upper() <= "Z"]
+    letters = _extract_ascii_letters(text)
     total = len(letters)
     if total == 0:
         return dict.fromkeys(_ALPHABET, 0.0)
@@ -89,7 +94,7 @@ def compute_letter_frequencies(text: str) -> dict[str, float]:
 
 def compute_index_of_coincidence(text: str) -> float:
     """Compute Friedman's Index of Coincidence (English ~0.067, random ~0.038)."""
-    letters = [ch.upper() for ch in text if "A" <= ch.upper() <= "Z"]
+    letters = _extract_ascii_letters(text)
     n = len(letters)
     if n < 2:
         return 0.0
@@ -102,8 +107,8 @@ def compute_index_of_coincidence(text: str) -> float:
 
 def estimate_vigenere_key_length(text: str, max_length: int = 12) -> tuple[int, float]:
     """Estimate Vigenere key length via Friedman mean column Index of Coincidence."""
-    letters = [ch.upper() for ch in text if "A" <= ch.upper() <= "Z"]
-    if len(letters) < 24:
+    letters = _extract_ascii_letters(text)
+    if max_length < 2 or len(letters) < 24:
         return 0, 0.0
     upper_k = min(max_length, max(2, len(letters) // 6))
     scores: list[tuple[int, float]] = []
@@ -122,7 +127,7 @@ def estimate_vigenere_key_length(text: str, max_length: int = 12) -> tuple[int, 
 
 def _chi_squared_english(text: str) -> float:
     """Compute chi-squared distance of text letter frequencies from English."""
-    letters = [ch.upper() for ch in text if "A" <= ch.upper() <= "Z"]
+    letters = _extract_ascii_letters(text)
     total = len(letters)
     if total == 0:
         return float("inf")
@@ -170,7 +175,7 @@ def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
     if baconian is not None:
         return baconian
 
-    alpha_count = sum(1 for ch in sample if "A" <= ch.upper() <= "Z")
+    alpha_count = sum(1 for ch in sample if ch.isascii() and ch.isalpha())
     if alpha_count < min_letters:
         return CipherDetectionResult(detected=False)
 
@@ -223,6 +228,22 @@ def detect_cipher(text: str, min_letters: int = 24) -> CipherDetectionResult:
             )
 
     ioc = compute_index_of_coincidence(sample)
+
+    # Disambiguate short-key Vigenere (e.g. 2-letter key, IoC ~0.052) from substitution
+    if alpha_count >= 60 and baseline_words <= 1 and 0.048 <= ioc <= 0.058 and baseline_chi > 70.0:
+        est_k, col_ioc = estimate_vigenere_key_length(sample)
+        if est_k >= 2 and (col_ioc - ioc) >= 0.008:
+            return CipherDetectionResult(
+                detected=True,
+                cipher_name="vigenere",
+                confidence=0.74,
+                suggested_params={
+                    "index_of_coincidence": round(ioc, 4),
+                    "estimated_key_length": est_k,
+                    "column_ioc": col_ioc,
+                },
+                sample_preview="(polyalphabetic ciphertext — key required for decryption)",
+            )
 
     # Check monoalphabetic substitution: English-like IoC, high chi-squared, non-English words
     if alpha_count >= 50 and ioc >= 0.052 and baseline_chi > 90.0 and baseline_words <= 1:

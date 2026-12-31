@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
@@ -131,6 +131,7 @@ class CommandPaletteDialog(QDialog):
         self._all_commands = commands
         self._filtered: list[CommandEntry] = list(commands)
         self._palette = palette
+        self._executed = False
 
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
@@ -166,7 +167,6 @@ class CommandPaletteDialog(QDialog):
 
         self._list = QListWidget()
         self._list.setObjectName("PaletteList")
-        self._list.itemActivated.connect(lambda _item: self._run_selected())
         self._list.itemClicked.connect(lambda _item: self._run_selected())
         box.addWidget(self._list, 1)
 
@@ -185,6 +185,7 @@ class CommandPaletteDialog(QDialog):
         return len(self._filtered)
 
     def open_centered(self) -> None:
+        self._executed = False
         parent = self.parentWidget()
         if parent is not None:
             geo = parent.frameGeometry()
@@ -194,7 +195,14 @@ class CommandPaletteDialog(QDialog):
         self._input.clear()
         self._filter_items("")
         self.show()
+        self.raise_()
+        self.activateWindow()
         self._input.setFocus()
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
+            self.close()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()
@@ -233,8 +241,11 @@ class CommandPaletteDialog(QDialog):
             self._list.setCurrentRow(0)
 
     def _run_selected(self) -> None:
+        if self._executed:
+            return
         row = self._list.currentRow()
         if 0 <= row < len(self._filtered):
+            self._executed = True
             cmd = self._filtered[row]
             self.close()
             cmd.callback()

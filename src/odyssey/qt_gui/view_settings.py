@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -71,7 +71,8 @@ class _ThemeSwatchCard(QFrame):
         title = QLabel(pal.display_name)
         title.setStyleSheet(f"color: {pal.text}; font-weight: 700; border: none;")
         sub = QLabel(pal.category)
-        sub.setStyleSheet(f"color: {pal.muted}; font-size: 8pt; border: none;")
+        sub.setObjectName("Muted")
+        sub.setStyleSheet(f"color: {pal.muted}; border: none;")
         box.addWidget(title)
         box.addWidget(sub)
 
@@ -133,6 +134,11 @@ class SettingsView(QWidget):
         self._on_preview_scale = on_preview_scale
         self._on_save = on_save
         self._on_reset = on_reset
+        self._pending_scale = prefs.font_scale
+        self._scale_timer = QTimer(self)
+        self._scale_timer.setSingleShot(True)
+        self._scale_timer.setInterval(100)
+        self._scale_timer.timeout.connect(self._flush_scale_preview)
 
         host = QWidget()
         body = QVBoxLayout(host)
@@ -319,7 +325,15 @@ class SettingsView(QWidget):
 
     def _on_slider_scale(self, val: int) -> None:
         self._scale_lbl.setText(f"{val}%")
-        self._on_preview_scale(round(val / 100.0, 2))
+        self._pending_scale = round(val / 100.0, 2)
+        self._scale_timer.start()
+
+    def _flush_scale_preview(self) -> None:
+        self._on_preview_scale(self._pending_scale)
+
+    def sync_sandbox_dir(self, path: str) -> None:
+        """Keep Preferred Sandbox field aligned with TopBar picker changes."""
+        self._sandbox_edit.setText(path)
 
     def _browse(self, edit: QLineEdit) -> None:
         chosen = QFileDialog.getExistingDirectory(self, "Select Directory", edit.text() or ".")

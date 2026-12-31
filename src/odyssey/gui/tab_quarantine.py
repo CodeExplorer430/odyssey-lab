@@ -54,6 +54,7 @@ class QuarantineTab(ttk.Frame):
 
         table_box = ttk.Frame(self)
         table_box.pack(fill=tk.BOTH, expand=True)
+        self._table_box = table_box
         cols = ("id", "size", "sha256", "reason", "original")
         self._tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="extended")
         for col, title, width in (
@@ -88,7 +89,7 @@ class QuarantineTab(ttk.Frame):
         if records:
             self._empty_label.pack_forget()
         elif not self._empty_label.winfo_ismapped():
-            self._empty_label.pack(anchor=tk.W, pady=(0, 6))
+            self._empty_label.pack(before=self._table_box, anchor=tk.W, pady=(0, 6))
 
         for rec in records:
             self._tree.insert(

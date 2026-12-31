@@ -205,10 +205,12 @@ class ReadableLogViewer(ttk.Frame):
         *,
         palette: ThemePalette,
         on_export: Callable[[str], None] | None = None,
+        on_notify: Callable[[str, str, str], None] | None = None,
     ) -> None:
         super().__init__(parent)
         self._palette = palette
         self._on_export = on_export
+        self._on_notify = on_notify
         self._entries: list[tuple[str, str, str]] = []  # (timestamp, level, message)
         self._search_var = tk.StringVar()
         self._search_var.trace_add("write", lambda *_a: self._render())
@@ -260,8 +262,21 @@ class ReadableLogViewer(ttk.Frame):
 
     def append(self, level: str, message: str) -> None:
         stamp = datetime.now().strftime("%H:%M:%S")
-        self._entries.append((stamp, level.upper(), message))
-        self._render()
+        lvl = level.upper()
+        self._entries.append((stamp, lvl, message))
+        if len(self._entries) > 300:
+            self._entries = self._entries[-300:]
+            self._render()
+            return
+        if not self._matches(lvl, message):
+            return
+        txt = self._view.text
+        txt.configure(state=tk.NORMAL)
+        txt.insert(tk.END, f"[{stamp}] ", "TIME")
+        txt.insert(tk.END, f"[{lvl:<9}] ", lvl)
+        txt.insert(tk.END, f"{message}\n", "INFO")
+        txt.see(tk.END)
+        txt.configure(state=tk.DISABLED)
 
     def clear(self) -> None:
         self._entries.clear()
@@ -302,6 +317,16 @@ class ReadableLogViewer(ttk.Frame):
         if not out:
             return
         lines = [f"[{s}] [{lvl}] {msg}" for s, lvl, msg in self._entries]
-        Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
-        if self._on_export is not None:
-            self._on_export(f"Exported log to {Path(out).name}")
+        try:
+            Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except OSError as exc:
+            if self._on_notify is not None:
+                self._on_notify("Export Failed", str(exc), "error")
+            elif self._on_export is not None:
+                self._on_export(f"Export failed: {exc}")
+            return
+        msg = f"Exported log to {Path(out).name}"
+        if self._on_notify is not None:
+            self._on_notify("Log Exported", msg, "success")
+        elif self._on_export is not None:
+            self._on_export(msg)

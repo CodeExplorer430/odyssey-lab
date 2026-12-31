@@ -56,12 +56,15 @@ class BaconianCipher(Cipher):
                 out.append(_DECODE_MAP[token])
             elif token.startswith(_LITERAL_PREFIX) and len(token) > 1:
                 try:
-                    out.append(chr(int(token[1:], 16)))
+                    cp = int(token[1:], 16)
+                    if 0xD800 <= cp <= 0xDFFF:
+                        out.append(token)
+                    else:
+                        out.append(chr(cp))
                 except (ValueError, OverflowError):
                     out.append(token)
             elif len(token) == 5 and token.upper() in _DECODE_MAP:
-                decoded = _DECODE_MAP[token.upper()]
-                out.append(decoded.lower() if token.islower() else decoded)
+                out.append(_DECODE_MAP[token.upper()])
             else:
                 out.append(token)
         return "".join(out)

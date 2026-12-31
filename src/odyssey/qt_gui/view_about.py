@@ -24,7 +24,7 @@ class AboutView(QWidget):
 
     def __init__(self, *, palette: ThemePalette, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._palette = palette
+        _ = palette
 
         host = QWidget()
         body = QVBoxLayout(host)
@@ -163,5 +163,5 @@ class AboutView(QWidget):
         body.addWidget(keys)
         body.addStretch(1)
 
-    def apply_palette(self, palette: ThemePalette) -> None:
-        self._palette = palette
+    def apply_palette(self, _palette: ThemePalette) -> None:
+        """QSS handles theme updates for all card labels."""

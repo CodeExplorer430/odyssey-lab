@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing Git tag / Release to attach binaries to (e.g. v4.1.1)"
+        description: "Existing Git tag / Release to attach binaries to (e.g. v4.1.2)"
         required: true
-        default: "v4.1.1"
+        default: "v4.1.2"
         type: string
 
 concurrency:
@@ -94,7 +94,11 @@ jobs:
           $env:QT_QPA_PLATFORM = "offscreen"
           $proc = Start-Process -FilePath ".\dist\odyssey-lab\odyssey-lab.exe" -ArgumentList "--help" -Wait -PassThru -NoNewWindow
           if ($proc.ExitCode -ne 0) {
-            throw "Windows smoke test exited $($proc.ExitCode)"
+            throw "Windows --help smoke test exited $($proc.ExitCode)"
+          }
+          $verProc = Start-Process -FilePath ".\dist\odyssey-lab\odyssey-lab.exe" -ArgumentList "--version" -Wait -PassThru -NoNewWindow
+          if ($verProc.ExitCode -ne 0) {
+            throw "Windows --version smoke test exited $($verProc.ExitCode)"
           }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Compress-Archive -Path "dist/odyssey-lab" -DestinationPath "release-assets/${{ matrix.artifact }}" -Force

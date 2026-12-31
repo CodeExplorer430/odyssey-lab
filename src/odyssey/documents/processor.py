@@ -32,23 +32,78 @@ _PYPDF = _optional_import("pypdf")
 _OPENPYXL = _optional_import("openpyxl")
 _PPTX = _optional_import("pptx")
 
-_RTF_DEST_RE = re.compile(
-    r"\{\\(?:\\*|[a-zA-Z]+)(?:fonttbl|colortbl|stylesheet|info|pict|header|footer)[^{}]*\}",
-    re.IGNORECASE,
+_RTF_DEST_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "fonttbl",
+        "colortbl",
+        "stylesheet",
+        "info",
+        "pict",
+        "header",
+        "headerl",
+        "headerr",
+        "headerf",
+        "footer",
+        "footerl",
+        "footerr",
+        "footerf",
+        "listtable",
+        "listoverridetable",
+        "generator",
+    }
 )
+_RTF_DEST_HEAD_RE = re.compile(r"\\(?:\*\\([a-zA-Z]+)|([a-zA-Z]+))")
 _RTF_PAR_RE = re.compile(r"\\(?:par|line)(?![a-zA-Z]) ?")
 _RTF_TAB_RE = re.compile(r"\\tab(?![a-zA-Z]) ?")
 _RTF_HEX_RE = re.compile(r"\\'([0-9a-fA-F]{2})")
 _RTF_CTRL_RE = re.compile(r"\\[a-zA-Z]+-?\d* ?|[{}]")
 
 
+def _strip_rtf_destinations(raw: str) -> str:
+    """Remove ignorable {\\*\\...} and metadata RTF groups with nested braces."""
+    out: list[str] = []
+    idx = 0
+    length = len(raw)
+    while idx < length:
+        ch = raw[idx]
+        if ch == "\\" and idx + 1 < length:
+            out.append(raw[idx : idx + 2])
+            idx += 2
+            continue
+        if ch == "{":
+            head = raw[idx + 1 : idx + 40].lstrip()
+            match = _RTF_DEST_HEAD_RE.match(head)
+            is_ignorable = head.startswith("\\*")
+            kw = (match.group(1) or match.group(2) or "").lower() if match else ""
+            if is_ignorable or kw in _RTF_DEST_KEYWORDS:
+                depth = 1
+                idx += 1
+                while idx < length and depth > 0:
+                    if raw[idx] == "\\" and idx + 1 < length:
+                        idx += 2
+                        continue
+                    if raw[idx] == "{":
+                        depth += 1
+                    elif raw[idx] == "}":
+                        depth -= 1
+                    idx += 1
+                continue
+        out.append(ch)
+        idx += 1
+    return "".join(out)
+
+
 def _strip_rtf(raw: str) -> str:
     """Extract readable text from basic RTF markup without third-party dependencies."""
-    text = _RTF_DEST_RE.sub("", raw)
+    text = _strip_rtf_destinations(raw)
+    text = (
+        text.replace(r"\\", "\x00BS\x00").replace(r"\{", "\x00LB\x00").replace(r"\}", "\x00RB\x00")
+    )
     text = _RTF_PAR_RE.sub("\n", text)
     text = _RTF_TAB_RE.sub("\t", text)
     text = _RTF_HEX_RE.sub(lambda m: chr(int(m.group(1), 16)), text)
     text = _RTF_CTRL_RE.sub("", text)
+    text = text.replace("\x00BS\x00", "\\").replace("\x00LB\x00", "{").replace("\x00RB\x00", "}")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return "\n".join(lines)
 
@@ -176,19 +231,45 @@ class DocumentProcessor:
         try:
             workbook = _OPENPYXL.load_workbook(str(file_path), data_only=True, read_only=True)
             lines: list[str] = []
+            char_budget = MAX_CONTENT_SCAN_BYTES
             for sheet_name in workbook.sheetnames:
+                if char_budget <= 0:
+                    break
                 sheet = workbook[sheet_name]
-                lines.append(f"=== Sheet: {sheet_name} ===")
+                header = f"=== Sheet: {sheet_name} ==="
+                lines.append(header)
+                char_budget -= len(header) + 1
                 for row in sheet.iter_rows(values_only=True):
                     vals = [str(cell) for cell in row if cell is not None]
                     if vals:
-                        lines.append(" | ".join(vals))
+                        row_line = " | ".join(vals)
+                        lines.append(row_line)
+                        char_budget -= len(row_line) + 1
+                        if char_budget <= 0:
+                            break
             return "\n".join(lines), None
         except Exception as exc:
             return None, f"Error reading XLSX: {exc}"
         finally:
             if workbook is not None:
                 workbook.close()
+
+    @classmethod
+    def _collect_pptx_shape_text(cls, shape: Any, lines: list[str]) -> None:
+        text = getattr(shape, "text", "")
+        if isinstance(text, str) and text.strip():
+            lines.append(text)
+        if getattr(shape, "has_table", False):
+            table = getattr(shape, "table", None)
+            if table is not None:
+                for row in table.rows:
+                    cells = [c.text.strip() for c in row.cells if c.text.strip()]
+                    if cells:
+                        lines.append(" | ".join(cells))
+        child_shapes = getattr(shape, "shapes", None)
+        if child_shapes is not None:
+            for child in child_shapes:
+                cls._collect_pptx_shape_text(child, lines)
 
     def _extract_pptx(self, file_path: Path) -> tuple[str | None, str | None]:
         if _PPTX is None:
@@ -199,9 +280,7 @@ class DocumentProcessor:
             for idx, slide in enumerate(prs.slides, 1):
                 lines.append(f"=== Slide {idx} ===")
                 for shape in slide.shapes:
-                    text = getattr(shape, "text", "")
-                    if isinstance(text, str) and text.strip():
-                        lines.append(text)
+                    self._collect_pptx_shape_text(shape, lines)
             return "\n".join(lines), None
         except Exception as exc:
             return None, f"Error reading PPTX: {exc}"

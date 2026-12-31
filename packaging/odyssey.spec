@@ -4,6 +4,8 @@
 from pathlib import Path
 import sys
 
+from PyInstaller.utils.hooks import collect_data_files
+
 ROOT = Path(SPECPATH).resolve().parent
 ASSETS = ROOT / "src" / "odyssey" / "assets"
 ICON_PATH = str(ASSETS / "odyssey.ico") if sys.platform.startswith("win") else str(ASSETS / "odyssey_icon_256.png")
@@ -18,6 +20,8 @@ a = Analysis(
         (str(ASSETS / "odyssey_icon_64.png"), "odyssey/assets"),
         (str(ASSETS / "odyssey_icon_256.png"), "odyssey/assets"),
         (str(ASSETS / "odyssey.ico"), "odyssey/assets"),
+        *collect_data_files("docx"),
+        *collect_data_files("pptx"),
     ],
     hiddenimports=[
         "odyssey.qt_gui",
